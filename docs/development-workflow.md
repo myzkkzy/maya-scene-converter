@@ -53,6 +53,17 @@ PR はスカッシュマージするので、**PR のタイトルも Conventiona
 ## バージョン
 SemVer に従う。`feat` → minor、`fix` → patch、破壊的変更 → major（1.0.0 までは minor を上げる）。Cargo.toml の `version` とタグを一致させる。v0.1.0 のリリース（M6）までは `0.1.0-dev` とする。
 
+## Rust のバージョン
+- 使う Rust の版は [rust-toolchain.toml](../rust-toolchain.toml) で固定する（[ADR 0013](adr/0013-pin-rust-toolchain.md)）。リポジトリの中で `cargo` を実行すると、rustup がこの版を自動で使う（無ければインストールする）
+- CI も同じファイルの版をインストールし、版が一致しないと失敗する
+
+### Rust のバージョンを上げる
+新しい stable が出たら（おおむね 6 週間ごと）、まとめて上げる。
+1. issue を作り、`build/<issue番号>-rust-<版>` のブランチを切る
+2. `rustup check` などで最新の stable の版を確かめ、`rust-toolchain.toml` の `channel` を書き換える
+3. `cargo fmt --check` / `cargo clippy --all-targets -- -D warnings` / `cargo test` を通す。新しい clippy の警告は、このブランチで直す
+4. `docs/tech-stack.md` の版を書き換え、`build: Rust を <版> に上げる` で PR を出す
+
 ## 改行コード
 - リポジトリの [.gitattributes](../.gitattributes) で、テキストファイルの改行を **LF** にそろえる（`.bat` `.cmd` `.ps1` だけ CRLF）。`core.autocrlf` の設定に関係なく、作業ツリーも LF になる
 - `.mb`・`.usdc`・`.usdz`・画像などはバイナリとして扱い、変換しない
