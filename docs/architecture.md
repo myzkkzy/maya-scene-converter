@@ -78,7 +78,8 @@ msc <入力.ma|.mb|フォルダ> [-o <出力先>] [--format usda|usdz] [--recurs
 | `--copy-textures` | テクスチャを出力先にコピーし、相対パスで参照 | [#15](https://github.com/myzkkzy/maya-scene-converter/issues/15) |
 | `-v` | 詳しいログ | [#12](https://github.com/myzkkzy/maya-scene-converter/issues/12) |
 
-- 終了コード：成功（警告ありも含む）0、失敗 1。一括変換で 1 つでも失敗があれば 1
+- 終了コード：成功（警告ありも含む）0、失敗 1（一括変換で 1 つでも失敗があれば 1）、引数の誤り 2（clap の既定）
+- ヘルプ・ログ・エラーメッセージは英語（コード内の文字列と同じ扱い）
 - 対応していないノード（NURBS・デフォーマー・コンストレイントなど）は警告して飛ばし、変換は続ける
 
 ## 制約
