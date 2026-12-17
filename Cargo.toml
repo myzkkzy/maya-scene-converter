@@ -1,0 +1,21 @@
+[package]
+name = "msc"
+version = "0.1.0-dev"
+edition = "2024"
+rust-version = "1.85"
+description = "Convert Maya scenes (.ma / .mb) to USD without Maya"
+repository = "https://github.com/myzkkzy/maya-scene-converter"
+publish = false
+
+[dependencies]
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }
+env_logger = "0.11.13"
+log = "0.4.35"
+thiserror = "2.0.21"
+
+[profile.release]
+# Small, self-contained executable (docs/tech-stack.md, ADR 0001).
+lto = true
+codegen-units = 1
+strip = true

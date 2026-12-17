@@ -51,7 +51,7 @@ main は常にビルドとテストが通る状態に保つ。main へ直接コ�
 PR はスカッシュマージするので、**PR のタイトルも Conventional Commits の形にする**（main の履歴は 1 PR＝1 コミット）。
 
 ## バージョン
-SemVer に従う。`feat` → minor、`fix` → patch、破壊的変更 → major（1.0.0 までは minor を上げる）。Cargo.toml の `version` とタグを一致させる。
+SemVer に従う。`feat` → minor、`fix` → patch、破壊的変更 → major（1.0.0 までは minor を上げる）。Cargo.toml の `version` とタグを一致させる。v0.1.0 のリリース（M6）までは `0.1.0-dev` とする。
 
 ## 改行コード
 - リポジトリの [.gitattributes](../.gitattributes) で、テキストファイルの改行を **LF** にそろえる（`.bat` `.cmd` `.ps1` だけ CRLF）。`core.autocrlf` の設定に関係なく、作業ツリーも LF になる

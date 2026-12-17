@@ -1,0 +1,4 @@
+# Statically link the C runtime so that msc.exe runs without the
+# Visual C++ Redistributable (docs/tech-stack.md, ADR 0001).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
