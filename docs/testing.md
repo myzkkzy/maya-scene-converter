@@ -10,11 +10,23 @@ Maya・Python・OpenUSD を使わずに確かめる（[ADR 0009](adr/0009-no-pyt
 
 ## 1. 単体・結合テスト
 - 各モジュールの単体テストは同じファイルの `#[cfg(test)] mod tests` に書く
-- 結合テストは `tests/` に置き、`tests/fixtures/` の .ma を変換して結果を確かめる
-- fixture は**手書きの最小の .ma**。1 つのファイルで 1 つのことを確かめる（例：`cube.ma`、`cube_two_materials.ma`、`two_joints_skin.ma`、`anim_tangents.ma`）
+- 結合テストは `tests/` に置き、`tests/fixtures/` の .ma を変換して結果を確かめる。共通の処理（fixture・samples・out のパス、シーンの列挙）は `tests/common/mod.rs` にある
+- fixture は**手書きの最小の .ma**。1 つのファイルで 1 つのことを確かめる（今後の例：`cube_two_materials.ma`、`two_joints_skin.ma`、`anim_tangents.ma`）
 - 確かめること：点の数・面の数・UV・法線・行列・ウェイト合計＝1・指定フレームの値
 - 書き出した .usda はテストの中で読み直し、構文（括弧の対応・型名・配列の長さ・参照先のパスの存在）を確かめる
 - Maya が無いため、Maya で評価した値は期待値にできない。animCurve の評価などは Autodesk のドキュメントに書かれた計算式から手で求めた値を期待値にし、出典をテストのコメントに書く。計算式がわからないときは推測せずユーザーに相談する
+
+### 今ある fixture
+| ファイル | 内容 |
+|---|---|
+| `empty.ma` | DAG ノードの無いシーン |
+| `cube.ma` | ヒストリーの無い 1×1×1 のキューブ（頂点 8・ハードエッジ 12・四角形 6・UV 14、initialShadingGroup に割り当て） |
+
+### fixture の書き方
+- 1 行目は `//Maya ASCII <版> scene`、`//Name: <ファイル名>`、`//Codeset: 65001`（UTF-8）とし、手書きであることをコメントに書く
+- `requires maya "<版>";` と `currentUnit` を書き、最後の行は `// End of <ファイル名>` にする
+- 改行は LF（`.gitattributes`）。実データから中身を写さない（ADR 0008）
+- これらは `tests/fixtures.rs` が確かめる
 
 ## 2. 実データのテスト
 動作確認用のシーンは、リポジトリ直下の `samples/` に置く。`samples/` は `.gitignore` で除外していて、コミットしない（[ADR 0008](adr/0008-sample-scenes-outside-repo.md)）。
@@ -28,10 +40,12 @@ Maya・Python・OpenUSD を使わずに確かめる（[ADR 0009](adr/0009-no-pyt
 
 ```powershell
 $env:MSC_SAMPLES_DIR = "samples"
-cargo test -- --ignored
+cargo test --test samples -- --ignored --nocapture
 ```
-- `MSC_SAMPLES_DIR` の中の .ma / .mb を（サブフォルダも含めて）すべて変換し、エラーなく終わること、警告の件数を確かめる
-- 変換結果は `out/`（git 管理外）に書き出す
+- `MSC_SAMPLES_DIR`（相対パスはリポジトリ直下から）の中の .ma / .mb を、サブフォルダも含めてすべて変換する（`tests/samples.rs`）
+- シーンごとに ok（警告の件数）・pending（その機能がまだ実装されていない）・FAILED を表示する。FAILED が 1 件でもあればテストは失敗する。実装が進むと pending が減っていく
+- 変換結果は `out/`（git 管理外）に、samples と同じフォルダ構成で書き出す（例：`samples/ma/a.ma` → `out/samples/ma/a.usda`）
+- 実データの .ma は Shift_JIS（`//Codeset: 932`）のことがある。fixture は UTF-8 だが、パーサーは UTF-8 以外も読めるようにする
 - `MSC_SAMPLES_DIR` が無いときはテストを飛ばす（CI では動かない）
 - `CLAUDE.local.md` が無い、または samples の場所が書かれていないときは、Claude は推測せずユーザーに記入を頼む
 - `samples/ma/` のファイル名や内容は、issue・PR・コミットに書かない
