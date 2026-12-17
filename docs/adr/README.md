@@ -1,0 +1,44 @@
+# ADR（Architecture Decision Records）
+
+技術的な決めごとを、理由とともに残す。
+
+## 書き方
+- ファイル名：`NNNN-<英語の短い名前>.md`（4 桁の連番）
+- 決めたことを変えるときは、既存の ADR を書き換えず、新しい ADR を追加して古いほうの「状態」を「置き換え（ADR NNNN）」にする
+- ADR の追加・変更はユーザーに確認してから行う
+
+### テンプレート
+```markdown
+# NNNN. <タイトル>
+
+- 状態：提案 / 採用 / 置き換え（ADR NNNN） / 廃止
+- 日付：YYYY-MM-DD
+
+## 状況
+何が問題で、どんな条件があるか。
+
+## 決定
+何をすることにしたか。
+
+## 理由
+なぜそうしたか。検討したほかの案と、選ばなかった理由。
+
+## 影響
+この決定で良くなること、悪くなること、守らないといけないこと。
+```
+
+## 一覧
+| ADR | タイトル | 状態 |
+|---|---|---|
+| [0001](0001-rust-single-binary.md) | Rust で単一の実行ファイルにする | 採用 |
+| [0002](0002-write-usda-without-openusd.md) | OpenUSD を使わず .usda を自前で書き出す | 採用 |
+| [0003](0003-parse-ma-mb-without-maya.md) | Maya を使わず .ma / .mb を直接読む | 採用 |
+| [0004](0004-shared-node-graph-for-ma-and-mb.md) | .ma と .mb を同じ Node グラフに読み込む | 採用 |
+| [0005](0005-bake-animation-per-frame.md) | アニメーションはフレームごとに焼き込む | 採用 |
+| [0006](0006-construction-history-not-evaluated.md) | コンストラクションヒストリーは評価しない | 採用 |
+| [0007](0007-windows-first.md) | 最初は Windows だけを対象にする | 採用 |
+| [0008](0008-sample-scenes-outside-repo.md) | 動作確認用のシーンとローカルのパスは git 管理の外に置く | 採用 |
+| [0009](0009-no-python-in-verification.md) | 検証にも Python を使わない | 採用 |
+| [0010](0010-tool-name-msc.md) | ツール名を msc にする | 採用 |
+| [0011](0011-github-flow-and-conventional-commits.md) | GitHub flow と Conventional Commits を採用する | 採用 |
+| [0012](0012-verify-mb-with-public-samples.md) | .mb は公開サンプルで確かめる | 採用 |

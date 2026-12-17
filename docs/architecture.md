@@ -1,0 +1,88 @@
+# アーキテクチャ
+
+## データの流れ
+```
+ .ma ──(ma/ レキサー・パーサー)──┐
+                                  ├─> scene::NodeGraph ──(build/)──> scene::model ──(usd/)──> .usda / .usdz
+ .mb ──(mb/ IFF リーダー)───────┘     ノード・属性・接続         Mesh・Material
+                                                                   Skeleton・Skin・Anim
+```
+- .ma と .mb は、どちらも同じ **Node グラフ**（Maya の依存グラフをそのまま写したもの）に流し込む。そこから先の変換は共通（[ADR 0004](adr/0004-shared-node-graph-for-ma-and-mb.md)）
+- **build/** が Node グラフを DCC に依存しないモデル（Mesh・Material など）に組み立てる
+- **usd/** はモデルだけを見て書き出す。Maya の知識は usd/ に持ち込まない
+
+## モジュール構成
+```
+src/
+  main.rs            CLI（clap）。引数を解釈して変換を呼び、結果と警告を表示する
+  lib.rs             変換の入口 convert(input, options) -> Report
+  scene/
+    graph.rs         Node グラフ：ノード（名前・型・親・属性・追加属性）と接続
+    attr.rs          属性パス（.wl[3].w[1] など）と値の型
+    model.rs         Mesh / Material / Texture / Skeleton / Skin / AnimCurve / Xform
+  ma/
+    lexer.rs         MEL のトークン化
+    parser.rs        createNode / setAttr / connectAttr / parent / file などを Node グラフへ
+  mb/
+    iff.rs           IFF チャンク（FOR4/FOR8、LIS4/LIS8、CAT4/CAT8）
+    reader.rs        チャンク → Node グラフ
+  build/
+    dag.rs           transform 階層・ローカル行列（t, r, ro, jo, s, sh, rp, sp, ra）
+    mesh.rs          頂点・面・UV・法線
+    shading.rs       shadingEngine・フェース割り当て・シェーダー・file ノード
+    skin.rs          joint 階層・skinCluster
+    anim.rs          animCurve の評価と焼き込み
+    units.rs         currentUnit・upAxis
+  usd/
+    writer.rs        .usda の書き出し
+    usdz.rs          usdz パッケージ
+  report.rs          警告・エラーの集計
+tests/
+  fixtures/          手書きの最小 .ma
+  *.rs               結合テスト
+```
+
+## Maya と USD の対応表
+| Maya | USD |
+|---|---|
+| transform | `Xform`（`xformOp:transform` の行列 1 本） |
+| mesh | `Mesh`：points / faceVertexCounts / faceVertexIndices / holeIndices |
+| UV セット | `primvars:st`（faceVarying）、2 つめ以降は `primvars:st1`… |
+| 法線 | `normals`（faceVarying） |
+| shadingEngine（オブジェクト全体） | `material:binding` |
+| shadingEngine（面ごと） | `GeomSubset`（familyName=materialBind）＋ `material:binding` |
+| lambert / blinn / phong / standardSurface / aiStandardSurface | `Material` ＋ `UsdPreviewSurface` |
+| file ＋ place2dTexture | `UsdUVTexture` ＋ `UsdPrimvarReader_float2`（＋ `UsdTransform2d`） |
+| joint 階層 | `SkelRoot` ＞ `Skeleton`（joints / bindTransforms / restTransforms） |
+| skinCluster | `primvars:skel:jointIndices` / `jointWeights`、`skel:geomBindTransform` |
+| joint のアニメーション | `SkelAnimation`（translations / rotations / scales）をフレームごとに |
+| ほかの transform のアニメーション | `xformOp` の timeSamples をフレームごとに |
+| currentUnit linear | `metersPerUnit`（cm → 0.01） |
+| currentUnit time | `timeCodesPerSecond`（film → 24、ntsc → 30 など） |
+| upAxis | `upAxis` |
+
+シェーダーの属性ごとの対応は [#14](https://github.com/myzkkzy/maya-scene-converter/issues/14) で追記する。
+
+## CLI
+```
+msc <入力.ma|.mb|フォルダ> [-o <出力先>] [--format usda|usdz] [--recursive]
+    [--frame-range <開始>:<終了>] [--no-anim] [--no-skin] [--copy-textures] [-v]
+```
+| オプション | 意味 | issue |
+|---|---|---|
+| `-o` | 出力ファイルまたはフォルダ。省略時は入力と同じ場所 | [#12](https://github.com/myzkkzy/maya-scene-converter/issues/12) |
+| `--format` | `usda`（既定）か `usdz` | [#24](https://github.com/myzkkzy/maya-scene-converter/issues/24) |
+| `--recursive` | フォルダの中のサブフォルダも変換 | [#25](https://github.com/myzkkzy/maya-scene-converter/issues/25) |
+| `--frame-range` | 焼き込むフレーム範囲。省略時は再生範囲 | [#20](https://github.com/myzkkzy/maya-scene-converter/issues/20) |
+| `--no-anim` / `--no-skin` | アニメーション・スキンを出力しない | [#20](https://github.com/myzkkzy/maya-scene-converter/issues/20) / [#17](https://github.com/myzkkzy/maya-scene-converter/issues/17) |
+| `--copy-textures` | テクスチャを出力先にコピーし、相対パスで参照 | [#15](https://github.com/myzkkzy/maya-scene-converter/issues/15) |
+| `-v` | 詳しいログ | [#12](https://github.com/myzkkzy/maya-scene-converter/issues/12) |
+
+- 終了コード：成功（警告ありも含む）0、失敗 1。一括変換で 1 つでも失敗があれば 1
+- 対応していないノード（NURBS・デフォーマー・コンストレイントなど）は警告して飛ばし、変換は続ける
+
+## 制約
+- **.mb は非公開のバイナリ形式**。主要な構造は読めるが、Maya のバージョンや属性によって読めないものがある。.ma を主な対象とし、.mb で読めなかった属性は警告する（[ADR 0003](adr/0003-parse-ma-mb-without-maya.md)）
+- **コンストラクションヒストリーは評価しない**。ヒストリーが残っていて形がファイルに入っていないメッシュは警告して飛ばす（[ADR 0006](adr/0006-construction-history-not-evaluated.md)）
+- **アニメーションは焼き込む**。カーブの形（接線）は USD に残らない（[ADR 0005](adr/0005-bake-animation-per-frame.md)）
+- 変換結果を Maya で読み直して確かめることはできない。Blender などで確かめる（[testing.md](testing.md)）

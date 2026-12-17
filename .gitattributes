@@ -1,0 +1,30 @@
+# 改行コードを LF にそろえる。
+# core.autocrlf の設定（Git for Windows の既定は true）にかかわらず、
+# リポジトリと作業ツリーの両方で LF にする。
+* text=auto eol=lf
+
+# Windows でしか使わないスクリプトは CRLF
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+*.ps1  text eol=crlf
+
+# Maya のシーン（tests/fixtures の手書き .ma）
+*.ma   text eol=lf
+*.mb   binary
+
+# USD
+*.usda text eol=lf
+*.usdc binary
+*.usdz binary
+
+# 画像・アーカイブ・実行ファイル
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.tga  binary
+*.tif  binary
+*.tiff binary
+*.exr  binary
+*.hdr  binary
+*.zip  binary
+*.exe  binary
