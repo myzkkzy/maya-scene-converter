@@ -10,7 +10,7 @@ Maya のシーン（.ma / .mb）を、Maya なしで USD に変換する CLI ツ
 ## 守ること
 - Maya・Python・OpenUSD に実行時も検証時も依存しない（[ADR 0001](docs/adr/0001-rust-single-binary.md)、[0002](docs/adr/0002-write-usda-without-openusd.md)、[0009](docs/adr/0009-no-python-in-verification.md)）
 - GitHub flow と Conventional Commits に従う。main へ直接コミットしない。PR はユーザーがマージする（[docs/development-workflow.md](docs/development-workflow.md)）
-- PR の前に `cargo fmt --check`、`cargo clippy -- -D warnings`、`cargo test` を通す
+- PR の前に `cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` を通す。Rust の版は `rust-toolchain.toml` で固定している（[ADR 0013](docs/adr/0013-pin-rust-toolchain.md)）
 - ローカルのパスは `CLAUDE.local.md` にだけ書く。docs・コード・コミット・issue・PR には書かない
 - 動作確認用のシーンは `samples/`（git 管理外）に置き、コミットしない。.mb は公開サンプルで確かめ、ダウンロードの前にユーザーに確認する（[ADR 0008](docs/adr/0008-sample-scenes-outside-repo.md)、[0012](docs/adr/0012-verify-mb-with-public-samples.md)）
 - 技術的な決めごとを増やす・変えるときは ADR を追加し、ユーザーに確認する

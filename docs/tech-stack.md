@@ -9,7 +9,7 @@
 ## 言語・ツールチェーン
 | 項目 | 選択 |
 |---|---|
-| 言語 | Rust（stable、edition 2024） |
+| 言語 | Rust 1.100.1（[rust-toolchain.toml](../rust-toolchain.toml) で固定。ローカルと CI で同じ版を使う。[ADR 0013](adr/0013-pin-rust-toolchain.md)）、edition 2024 |
 | ビルド | cargo |
 | Windows のターゲット | `x86_64-pc-windows-msvc`。`.cargo/config.toml` で `-C target-feature=+crt-static` を指定し、VC++ ランタイムも静的リンクする |
 | Linux のターゲット（M7） | `x86_64-unknown-linux-musl`（完全な静的リンク） |
