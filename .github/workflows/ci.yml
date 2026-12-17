@@ -1,0 +1,77 @@
+# Checks every pull request and every push to main (docs/development-workflow.md).
+# Linux and macOS are added in milestone M7 (#29, #30).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Do not set RUSTFLAGS here: it would override .cargo/config.toml (+crt-static).
+
+jobs:
+  windows:
+    name: windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust (stable, rustfmt, clippy)
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
+          rustup default stable
+          rustc --version
+          cargo --version
+
+      - name: Cache cargo registry and target
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', '.cargo/config.toml') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      - name: Format
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Build release
+        run: cargo build --release --locked
+
+      - name: Check the executable runs on its own
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'msc-standalone'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item target/release/msc.exe $dir
+          $env:PATH = "$env:SystemRoot\System32"
+          & "$dir\msc.exe" --version
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Upload msc.exe
+        uses: actions/upload-artifact@v7
+        with:
+          name: msc-${{ github.sha }}-x86_64-pc-windows-msvc
+          path: target/release/msc.exe
+          if-no-files-found: error
+          retention-days: 14
