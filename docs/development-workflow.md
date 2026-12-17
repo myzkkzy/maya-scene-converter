@@ -53,6 +53,13 @@ PR はスカッシュマージするので、**PR のタイトルも Conventiona
 ## バージョン
 SemVer に従う。`feat` → minor、`fix` → patch、破壊的変更 → major（1.0.0 までは minor を上げる）。Cargo.toml の `version` とタグを一致させる。
 
+## 改行コード
+- リポジトリの [.gitattributes](../.gitattributes) で、テキストファイルの改行を **LF** にそろえる（`.bat` `.cmd` `.ps1` だけ CRLF）。`core.autocrlf` の設定に関係なく、作業ツリーも LF になる
+- `.mb`・`.usdc`・`.usdz`・画像などはバイナリとして扱い、変換しない
+- 新しい種類のファイルを足すときは、必要なら `.gitattributes` に追記する
+- `.gitattributes` を変えたときは `git add --renormalize .` で既存のファイルを正規化する
+- `samples/` の .ma は git 管理外なので、CRLF のこともある。**パーサーは LF と CRLF の両方を読めるようにする**
+
 ## PR を出す前のチェック
 ```
 cargo fmt --check
