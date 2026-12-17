@@ -14,8 +14,36 @@ pub enum Error {
     #[error("invalid frame range {0:?} (expected START:END with START <= END, e.g. 1:120)")]
     InvalidFrameRange(String),
 
+    #[error("cannot read {path}: {source}")]
+    Io {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+
+    /// A scene file could not be parsed. `line` is 1-based.
+    #[error("line {line}: {message}")]
+    Parse { line: u32, message: String },
+
+    /// A parse error annotated with the file it came from. The inner error is
+    /// part of the message (not a `source`), so it is printed once.
+    #[error("{path}: {error}")]
+    InFile { path: PathBuf, error: Box<Error> },
+
     #[error("{0} is not implemented yet")]
     NotImplemented(&'static str),
+}
+
+impl Error {
+    /// Adds the file path to a parse error.
+    pub fn in_file(self, path: impl Into<PathBuf>) -> Self {
+        match self {
+            Self::Parse { .. } => Self::InFile {
+                path: path.into(),
+                error: Box::new(self),
+            },
+            other => other,
+        }
+    }
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

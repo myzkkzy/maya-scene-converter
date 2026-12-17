@@ -45,7 +45,7 @@ cargo test --test samples -- --ignored --nocapture
 - `MSC_SAMPLES_DIR`（相対パスはリポジトリ直下から）の中の .ma / .mb を、サブフォルダも含めてすべて変換する（`tests/samples.rs`）
 - シーンごとに ok（警告の件数）・pending（その機能がまだ実装されていない）・FAILED を表示する。FAILED が 1 件でもあればテストは失敗する。実装が進むと pending が減っていく
 - 変換結果は `out/`（git 管理外）に、samples と同じフォルダ構成で書き出す（例：`samples/ma/a.ma` → `out/samples/ma/a.usda`）
-- 実データの .ma は Shift_JIS（`//Codeset: 932`）のことがある。fixture は UTF-8 だが、パーサーは UTF-8 以外も読めるようにする
+- 実データの .ma は Shift_JIS（`//Codeset: 932`）のことがある。読み込むときに UTF-8 に変換する（[ADR 0014](adr/0014-utf8-internally.md)）
 - `MSC_SAMPLES_DIR` が無いときはテストを飛ばす（CI では動かない）
 - `CLAUDE.local.md` が無い、または samples の場所が書かれていないときは、Claude は推測せずユーザーに記入を頼む
 - `samples/ma/` のファイル名や内容は、issue・PR・コミットに書かない
