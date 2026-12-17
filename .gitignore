@@ -1,0 +1,8 @@
+# Rust
+/target
+
+# 変換結果
+/out
+
+# ローカル設定（テンプレートは CLAUDE.local.example.md）
+CLAUDE.local.md
