@@ -11,4 +11,4 @@
 | [testing.md](testing.md) | テスト：手書き fixture・実データ・Blender での確認 |
 | [adr/](adr/README.md) | ADR（技術的な決めごとの記録） |
 
-ローカルのパス（cargo・実データの置き場など）は、リポジトリ直下の `CLAUDE.local.md` に書きます（テンプレートは [CLAUDE.local.example.md](../CLAUDE.local.example.md)）。
+動作確認用のシーンはリポジトリ直下の `samples/`（git 管理外）に置きます。ローカルの設定（cargo・Blender のパスなど）は、リポジトリ直下の `CLAUDE.local.md` に書きます（テンプレートは [CLAUDE.local.example.md](../CLAUDE.local.example.md)）。

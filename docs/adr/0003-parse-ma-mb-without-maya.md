@@ -16,5 +16,5 @@ Maya のない環境で変換したい。Maya の API（mayapy）は使えない
 
 ## 影響
 - Maya が計算して初めて決まる値（コンストラクションヒストリーの結果・デフォーマー・エクスプレッションなど）は再現できない（[ADR 0006](0006-construction-history-not-evaluated.md)）
-- Maya のバージョンによる違いは、実データで確かめながら直していく
+- Maya のバージョンによる違いは、実データ（.ma）と公開サンプル（.mb。[ADR 0012](0012-verify-mb-with-public-samples.md)）で確かめながら直していく
 - 属性の意味などの Maya の仕様が docs に無いときは、Claude はユーザーに確認する

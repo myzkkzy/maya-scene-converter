@@ -37,7 +37,8 @@
 | [0005](0005-bake-animation-per-frame.md) | アニメーションはフレームごとに焼き込む | 採用 |
 | [0006](0006-construction-history-not-evaluated.md) | コンストラクションヒストリーは評価しない | 採用 |
 | [0007](0007-windows-first.md) | 最初は Windows だけを対象にする | 採用 |
-| [0008](0008-sample-scenes-outside-repo.md) | 実データとローカルのパスはリポジトリの外に置く | 採用 |
+| [0008](0008-sample-scenes-outside-repo.md) | 動作確認用のシーンとローカルのパスは git 管理の外に置く | 採用 |
 | [0009](0009-no-python-in-verification.md) | 検証にも Python を使わない | 採用 |
 | [0010](0010-tool-name-msc.md) | ツール名を msc にする | 採用 |
 | [0011](0011-github-flow-and-conventional-commits.md) | GitHub flow と Conventional Commits を採用する | 採用 |
+| [0012](0012-verify-mb-with-public-samples.md) | .mb は公開サンプルで確かめる | 採用 |

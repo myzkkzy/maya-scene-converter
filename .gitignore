@@ -4,5 +4,8 @@
 # 変換結果
 /out
 
+# 動作確認用のシーン（git 管理外。docs/testing.md を参照）
+/samples
+
 # ローカル設定（テンプレートは CLAUDE.local.example.md）
 CLAUDE.local.md

@@ -15,7 +15,7 @@ M0 開発基盤 → M1 静的メッシュ → M2 マテリアル → M3 スキ�
 - [#2](https://github.com/myzkkzy/maya-scene-converter/issues/2) リポジトリ設定（スカッシュマージ・main の保護）
 - [#3](https://github.com/myzkkzy/maya-scene-converter/issues/3) Cargo プロジェクトと CLI の骨組みを作る
 - [#4](https://github.com/myzkkzy/maya-scene-converter/issues/4) GitHub Actions で Windows の CI を作る
-- [#5](https://github.com/myzkkzy/maya-scene-converter/issues/5) テスト用 fixture と実データ（MSC_SAMPLES_DIR）の足場を作る
+- [#5](https://github.com/myzkkzy/maya-scene-converter/issues/5) テスト用 fixture と samples（MSC_SAMPLES_DIR）の足場を作る
 
 ## M1 .ma → USD 静的メッシュ
 .ma を読み、メッシュ（頂点・面・UV・法線）と階層を .usda に書き出す。
@@ -42,6 +42,7 @@ M0 開発基盤 → M1 静的メッシュ → M2 マテリアル → M3 スキ�
 - [#20](https://github.com/myzkkzy/maya-scene-converter/issues/20) フレーム範囲を指定する
 
 ## M5 .mb 対応
+.mb の実データは無いため、公開サンプルで確かめる（[ADR 0012](adr/0012-verify-mb-with-public-samples.md)）。使えるサンプルが見つからなければ、M5 を M6 の後ろに回すかをユーザーと決める。
 - [#21](https://github.com/myzkkzy/maya-scene-converter/issues/21) .mb の IFF チャンクを読む
 - [#22](https://github.com/myzkkzy/maya-scene-converter/issues/22) .mb を Node グラフに流し込む
 - [#23](https://github.com/myzkkzy/maya-scene-converter/issues/23) .mb で読めない属性を警告する
