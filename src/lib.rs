@@ -20,13 +20,29 @@ use std::path::Path;
 
 /// Converts the scene (or the folder of scenes) at `input` to USD.
 ///
-/// Only input validation is implemented so far; the conversion itself
-/// arrives with milestone M1 (issue #12).
+/// So far a `.ma` input is parsed (so parse errors are reported), but nothing
+/// is written yet: the conversion arrives with milestone M1 (issue #12).
 pub fn convert(input: &Path, options: &ConvertOptions) -> Result<Report> {
     let kind = InputKind::detect(input)?;
     log::debug!(
         "input: {} ({kind:?}), options: {options:?}",
         input.display()
     );
-    Err(Error::NotImplemented("conversion"))
+    match kind {
+        InputKind::MayaAscii => {
+            let doc = ma::read(input).map_err(|e| e.in_file(input))?;
+            log::info!(
+                "{}: {} commands, encoding {}",
+                input.display(),
+                doc.statements.len(),
+                doc.header.encoding
+            );
+            for warning in &doc.warnings {
+                log::warn!("{}: {warning}", input.display());
+            }
+            Err(Error::NotImplemented("conversion"))
+        }
+        InputKind::MayaBinary => Err(Error::NotImplemented(".mb input")),
+        InputKind::Directory => Err(Error::NotImplemented("folder input")),
+    }
 }

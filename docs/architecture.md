@@ -21,8 +21,10 @@ src/
     attr.rs          属性パス（.wl[3].w[1] など）と値の型
     model.rs         Mesh / Material / Texture / Skeleton / Skin / AnimCurve / Xform
   ma/
-    lexer.rs         MEL のトークン化
-    parser.rs        createNode / setAttr / connectAttr / parent / file などを Node グラフへ
+    encoding.rs      //Codeset: に従って UTF-8 に変換（ADR 0014）
+    lexer.rs         MEL のトークン化（文字列の + 連結・( ) 囲みを含む）、文の区切り
+    command.rs       コマンドの型（Command・SetAttr・AttrData）
+    parser.rs        createNode / setAttr / connectAttr / parent / file などをコマンドの型へ。Node グラフへの組み立ては scene/（#8）
   mb/
     iff.rs           IFF チャンク（FOR4/FOR8、LIS4/LIS8、CAT4/CAT8）
     reader.rs        チャンク → Node グラフ
