@@ -14,7 +14,13 @@ fn fixtures_exist() {
         .iter()
         .filter_map(|p| p.file_name()?.to_str())
         .collect();
-    for expected in ["cube.ma", "empty.ma"] {
+    for expected in [
+        "cube.ma",
+        "empty.ma",
+        "face_with_hole.ma",
+        "plane.ma",
+        "uv_sets.ma",
+    ] {
         assert!(
             names.contains(&expected),
             "missing fixture {expected}: {names:?}"

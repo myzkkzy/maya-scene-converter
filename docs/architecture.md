@@ -31,7 +31,8 @@ src/
     reader.rs        チャンク → Node グラフ
   build/
     dag.rs           transform 階層・ローカル行列（t, r, ro, s, sh, rp, rpt, sp, spt, ra、joint の jo・is）・ワールド行列
-    mesh.rs          頂点・面・UV・法線
+    mesh.rs          頂点・面・UV・法線（ハード・ソフトエッジから計算）。デフォーマーの付いたメッシュは Orig の形を使う
+    triangulate.rs   穴のある面の三角形分割
     shading.rs       shadingEngine・フェース割り当て・シェーダー・file ノード
     skin.rs          joint 階層・skinCluster
     anim.rs          animCurve の評価と焼き込み
@@ -39,6 +40,7 @@ src/
   usd/
     layer.rs         USD のレイヤー・prim・属性・値（Maya を知らない）
     name.rs          prim 名を USD の識別子に直す（ADR 0015）
+    scene.rs         モデル（階層・メッシュ）→ レイヤー
     writer.rs        .usda の書き出し
     usdz.rs          usdz パッケージ
   report.rs          警告・エラーの集計
@@ -51,9 +53,11 @@ tests/
 | Maya | USD |
 |---|---|
 | transform | `Xform`（`xformOp:transform` の行列 1 本） |
-| mesh | `Mesh`：points / faceVertexCounts / faceVertexIndices / holeIndices |
-| UV セット | `primvars:st`（faceVarying）、2 つめ以降は `primvars:st1`… |
-| 法線 | `normals`（faceVarying） |
+| mesh | `Mesh`：points / faceVertexCounts / faceVertexIndices / extent、`subdivisionScheme = "none"`、`doubleSided` |
+| 穴のある面（polyFaces の `h`） | 三角形に分割する（USD の面は穴を持てない） |
+| デフォーマー（skinCluster など）の付いたメッシュ | 入力をたどった先の Orig（intermediate）メッシュの形を使う |
+| UV セット | `primvars:st`（faceVarying、`primvars:st:indices` 付き）、2 つめ以降は `primvars:st1`… |
+| 法線 | `normals`（faceVarying）。ハード・ソフトエッジから計算する（ロックされた法線は未対応で警告） |
 | shadingEngine（オブジェクト全体） | `material:binding` |
 | shadingEngine（面ごと） | `GeomSubset`（familyName=materialBind）＋ `material:binding` |
 | lambert / blinn / phong / standardSurface / aiStandardSurface | `Material` ＋ `UsdPreviewSurface` |

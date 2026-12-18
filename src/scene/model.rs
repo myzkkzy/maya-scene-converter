@@ -5,7 +5,7 @@
 //! `world = parent * local`). [`usd_rows`] turns one into USD's row-major,
 //! row-vector layout.
 
-use glam::DMat4;
+use glam::{DMat4, DVec3};
 
 use super::graph::NodeId;
 
@@ -50,6 +50,8 @@ pub struct Transform {
     pub world: DMat4,
     /// `visibility`
     pub visible: bool,
+    /// `inheritsTransform`. When off, `local` is relative to the world.
+    pub inherits_transform: bool,
     pub children: Vec<Transform>,
     /// Shape nodes (meshes, cameras, curves, ...) directly under this
     /// transform, in file order.
@@ -62,4 +64,36 @@ pub fn usd_rows(m: &DMat4) -> [[f64; 4]; 4] {
     // glam stores columns of the column-vector matrix; those are exactly the
     // rows of the transposed (row-vector) matrix that USD expects.
     m.to_cols_array_2d()
+}
+
+/// A polygon mesh, in the mesh node's own space. Faces have no holes
+/// (faces with holes are triangulated).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Mesh {
+    /// The mesh (shape) node.
+    pub node: NodeId,
+    /// The mesh node's own name, e.g. `pCube1Shape`.
+    pub name: String,
+    pub points: Vec<DVec3>,
+    /// Number of vertices of each face.
+    pub face_vertex_counts: Vec<u32>,
+    /// Point index of each face-vertex, face by face.
+    pub face_vertex_indices: Vec<u32>,
+    /// UV sets in the order of the mesh node's `uvSet` elements.
+    pub uv_sets: Vec<UvSet>,
+    /// One normal per face-vertex (face-varying).
+    pub normals: Vec<DVec3>,
+    pub double_sided: bool,
+    /// The mesh node's `visibility`.
+    pub visible: bool,
+}
+
+/// One UV set, indexed per face-vertex.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct UvSet {
+    /// Maya's name, e.g. `map1`.
+    pub name: String,
+    pub values: Vec<[f64; 2]>,
+    /// Index into `values` for each face-vertex.
+    pub indices: Vec<u32>,
 }
