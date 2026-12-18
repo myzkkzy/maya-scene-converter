@@ -11,12 +11,19 @@
 //! `i` is the instance: the `i`-th DAG parent of the shape. Other sets
 //! connected the same way (selection sets: `objectSet`) are not materials and
 //! are ignored.
+//!
+//! The surface shader becomes UsdPreviewSurface inputs ([`surface`]; the
+//! table is in docs/architecture.md).
 
 use std::collections::HashMap;
 
 use crate::scene::attr::{AttrData, AttrPath, Index};
 use crate::scene::graph::{NodeGraph, NodeId};
-use crate::scene::model::{FaceGroup, Material, MaterialBinding, Mesh};
+use glam::DVec3;
+
+use super::dag::{scalar, vec3};
+use crate::scene::graph::Node;
+use crate::scene::model::{FaceGroup, Material, MaterialBinding, Mesh, Surface};
 
 /// Fills [`Mesh::materials`] of every mesh and returns the materials they
 /// use, in order of first use.
@@ -37,9 +44,12 @@ pub fn assign_materials(
         });
         for engine in used {
             if materials.iter().all(|m| m.engine != engine) {
+                let name = material_name(graph, engine);
+                let surface = surface(graph, engine, &name, warnings);
                 materials.push(Material {
                     engine,
-                    name: material_name(graph, engine),
+                    name,
+                    surface,
                 });
             }
         }
@@ -52,16 +62,208 @@ pub fn assign_materials(
 /// Maya does not save the default connection `lambert1` ->
 /// `initialShadingGroup.surfaceShader`, so that engine is named `lambert1`.
 fn material_name(graph: &NodeGraph, engine: NodeId) -> String {
-    let ss = AttrPath::parse("ss").expect("valid path");
     let node = graph.node(engine);
-    graph
-        .inputs(engine, &ss)
-        .next()
-        .map(|c| graph.node(c.source.node).name.clone())
+    surface_shader(graph, engine)
+        .map(|s| graph.node(s).name.clone())
         .unwrap_or_else(|| match node.name.as_str() {
             "initialShadingGroup" => "lambert1".to_string(),
             name => name.to_string(),
         })
+}
+
+/// The node connected to the shadingEngine's `surfaceShader`.
+fn surface_shader(graph: &NodeGraph, engine: NodeId) -> Option<NodeId> {
+    let ss = AttrPath::parse("ss").expect("valid path");
+    graph.inputs(engine, &ss).next().map(|c| c.source.node)
+}
+
+/// The surface shader of `engine` as UsdPreviewSurface inputs. Shaders that
+/// cannot be converted become grey ([`Surface::default`]) with a warning.
+///
+/// Values connected from other nodes (textures) are read as their unconnected
+/// value here; textures arrive with #15.
+pub fn surface(
+    graph: &NodeGraph,
+    engine: NodeId,
+    name: &str,
+    warnings: &mut Vec<String>,
+) -> Surface {
+    let Some(shader) = surface_shader(graph, engine) else {
+        if graph.node(engine).name == "initialShadingGroup" {
+            // lambert1 with its default values.
+            return lambert_family(None, "lambert");
+        }
+        warnings.push(format!(
+            "material {name}: the shading group has no surface shader; using grey"
+        ));
+        return Surface::default();
+    };
+    let node = graph.node(shader);
+    match node.node_type.as_str() {
+        t @ ("lambert" | "blinn" | "phong") => lambert_family(Some(node), t),
+        t @ ("standardSurface" | "aiStandardSurface") => standard_surface(node, t),
+        other => {
+            warnings.push(format!(
+                "material {name}: shader type {other} is not supported; using grey"
+            ));
+            Surface::default()
+        }
+    }
+}
+
+/// Maya's lambert, and blinn and phong, which add a highlight to it.
+/// `None` is a lambert with default values (Maya's lambert1).
+fn lambert_family(node: Option<&Node>, node_type: &str) -> Surface {
+    let float =
+        |names: &[&str], default: f64| node.map_or(default, |n| float_attr(n, names, default));
+    let color = |names: &[(&str, [&str; 3])], default: f64| {
+        node.map_or([default; 3], |n| color_attr(n, names, default))
+    };
+    let color_value = color(
+        &[
+            ("c", ["cr", "cg", "cb"]),
+            ("color", ["colorR", "colorG", "colorB"]),
+        ],
+        0.5,
+    );
+    let diffuse = float(&["dc", "diffuse"], 0.8);
+    let transparency = color(
+        &[
+            ("it", ["itr", "itg", "itb"]),
+            (
+                "transparency",
+                ["transparencyR", "transparencyG", "transparencyB"],
+            ),
+        ],
+        0.0,
+    );
+    let incandescence = color(
+        &[
+            ("ic", ["icr", "icg", "icb"]),
+            (
+                "incandescence",
+                ["incandescenceR", "incandescenceG", "incandescenceB"],
+            ),
+        ],
+        0.0,
+    );
+    let mut surface = Surface {
+        diffuse_color: color_value.map(|c| c * diffuse),
+        emissive_color: incandescence,
+        opacity: (1.0 - mean(transparency)).clamp(0.0, 1.0),
+        ..Surface::default()
+    };
+    if node_type != "lambert" {
+        surface.specular_color = color(
+            &[
+                ("sc", ["scr", "scg", "scb"]),
+                (
+                    "specularColor",
+                    ["specularColorR", "specularColorG", "specularColorB"],
+                ),
+            ],
+            0.5,
+        );
+        surface.roughness = if node_type == "blinn" {
+            float(&["ec", "eccentricity"], 0.3)
+        } else {
+            // Phong's cosine power n as a GGX alpha of sqrt(2 / (n + 2)),
+            // and roughness = sqrt(alpha).
+            let power = float(&["cp", "cosinePower"], 20.0).max(0.0);
+            (2.0 / (power + 2.0)).powf(0.25)
+        }
+        .clamp(0.0, 1.0);
+    }
+    surface
+}
+
+/// Maya's standardSurface and Arnold's aiStandardSurface (metalness
+/// workflow).
+fn standard_surface(node: &Node, node_type: &str) -> Surface {
+    // The two nodes split the default base color differently: 1.0 x 0.8 and
+    // 0.8 x 1.0.
+    let (base_default, color_default) = if node_type == "standardSurface" {
+        (1.0, 0.8)
+    } else {
+        (0.8, 1.0)
+    };
+    let base = float_attr(node, &["b", "base"], base_default);
+    let base_color = color_attr(
+        node,
+        &[
+            ("bc", ["bcr", "bcg", "bcb"]),
+            ("baseColor", ["baseColorR", "baseColorG", "baseColorB"]),
+            ("base_color", ["base_colorR", "base_colorG", "base_colorB"]),
+        ],
+        color_default,
+    );
+    let emission = float_attr(node, &["e", "emission"], 0.0);
+    let emission_color = color_attr(
+        node,
+        &[
+            ("ec", ["ecr", "ecg", "ecb"]),
+            (
+                "emissionColor",
+                ["emissionColorR", "emissionColorG", "emissionColorB"],
+            ),
+            (
+                "emission_color",
+                ["emission_colorR", "emission_colorG", "emission_colorB"],
+            ),
+        ],
+        1.0,
+    );
+    let opacity = color_attr(
+        node,
+        &[
+            ("op", ["opr", "opg", "opb"]),
+            ("opacity", ["opacityR", "opacityG", "opacityB"]),
+        ],
+        1.0,
+    );
+    Surface {
+        diffuse_color: base_color.map(|c| c * base),
+        emissive_color: emission_color.map(|c| c * emission),
+        use_specular_workflow: false,
+        specular_color: [0.0; 3],
+        metallic: float_attr(node, &["m", "metalness"], 0.0).clamp(0.0, 1.0),
+        roughness: float_attr(
+            node,
+            &["sr", "specularRoughness", "specular_roughness"],
+            0.2,
+        )
+        .clamp(0.0, 1.0),
+        ior: float_attr(node, &["sior", "specularIOR", "specular_IOR"], 1.5),
+        clearcoat: float_attr(node, &["ct", "coat"], 0.0).clamp(0.0, 1.0),
+        opacity: mean(opacity).clamp(0.0, 1.0),
+    }
+}
+
+/// The first of `names` that is set on `node`, or `default`.
+fn float_attr(node: &Node, names: &[&str], default: f64) -> f64 {
+    names
+        .iter()
+        .find_map(|name| scalar(node, name))
+        .unwrap_or(default)
+}
+
+/// The first `(compound, children)` of `names` that is set on `node`, or
+/// `default` in every channel.
+fn color_attr(node: &Node, names: &[(&str, [&str; 3])], default: f64) -> [f64; 3] {
+    let unset = DVec3::splat(f64::NAN);
+    names
+        .iter()
+        .map(|&(compound, children)| vec3(node, compound, children, unset))
+        .find(|v| !v.is_nan_mask().all())
+        .map_or([default; 3], |v| {
+            // A compound set only through some children keeps the default
+            // in the others.
+            [v.x, v.y, v.z].map(|c| if c.is_nan() { default } else { c })
+        })
+}
+
+fn mean(c: [f64; 3]) -> f64 {
+    (c[0] + c[1] + c[2]) / 3.0
 }
 
 fn binding(

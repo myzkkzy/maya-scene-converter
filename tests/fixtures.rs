@@ -20,6 +20,7 @@ fn fixtures_exist() {
         "empty.ma",
         "face_with_hole.ma",
         "plane.ma",
+        "shaders.ma",
         "uv_sets.ma",
     ] {
         assert!(

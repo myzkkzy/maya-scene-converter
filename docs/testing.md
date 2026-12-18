@@ -22,6 +22,7 @@ Maya・Python・OpenUSD を使わずに確かめる（[ADR 0009](adr/0009-no-pyt
 | `empty.ma` | DAG ノードの無いシーン |
 | `cube.ma` | ヒストリーの無い 1×1×1 のキューブ（頂点 8・ハードエッジ 12・四角形 6・UV 14、initialShadingGroup に割り当て） |
 | `cube_two_materials.ma` | `cube.ma` のキューブに、面ごとに 2 つのマテリアル（面 0〜2 が `red`、3〜5 が `blue`）を割り当てたもの |
+| `shaders.ma` | シェーダーごとの三角形 6 つ（lambert・blinn・phong・standardSurface・aiStandardSurface、対応していない surfaceShader） |
 | `plane.ma` | 2×2 分割の平面（頂点 9・ソフトエッジ 12・四角形 4・UV 9） |
 | `uv_sets.ma` | UV セットが 2 つ（`map1`・`lightmap`）ある四角形 1 枚 |
 | `face_with_hole.ma` | 四角い穴が 1 つある面 1 枚（頂点 8・ハードエッジ 8、面積 12） |
