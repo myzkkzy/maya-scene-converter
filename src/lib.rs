@@ -37,7 +37,14 @@ pub fn convert(input: &Path, options: &ConvertOptions) -> Result<Report> {
                 doc.statements.len(),
                 doc.header.encoding
             );
-            for warning in &doc.warnings {
+            let built = scene::from_ma(&doc);
+            log::info!(
+                "{}: {} nodes, {} connections",
+                input.display(),
+                built.graph.len(),
+                built.graph.connections().len()
+            );
+            for warning in doc.warnings.iter().chain(&built.warnings) {
                 log::warn!("{}: {warning}", input.display());
             }
             Err(Error::NotImplemented("conversion"))
