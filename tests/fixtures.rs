@@ -16,6 +16,7 @@ fn fixtures_exist() {
         .collect();
     for expected in [
         "anim_tangents.ma",
+        "two_joints_anim.ma",
         "cube.ma",
         "cube_two_materials.ma",
         "empty.ma",

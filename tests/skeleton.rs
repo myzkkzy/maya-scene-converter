@@ -24,7 +24,11 @@ fn convert_doc(doc: &ma::Document, out_name: &str) -> Converted {
     let skeletons = skin::build_skeletons(&built.graph, &hierarchy, &meshes, &mut warnings);
     skin::bind_skins(&built.graph, &skeletons, &mut meshes, &mut warnings);
     let text = usd::to_usda(&usd::scene_layer(
-        &hierarchy, &meshes, &materials, &skeletons,
+        &hierarchy,
+        &meshes,
+        &materials,
+        &skeletons,
+        &Default::default(),
     ));
     let dir = common::out_dir().join("skeleton");
     std::fs::create_dir_all(&dir).unwrap();

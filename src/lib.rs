@@ -90,7 +90,22 @@ pub fn convert(input: &Path, options: &ConvertOptions) -> Result<Report> {
         units.up_axis
     );
 
-    let mut layer = usd::scene_layer(&hierarchy, &meshes, &materials, &skeletons);
+    let animation = if options.animation {
+        build::anim::bake_animation(&built.graph, &units, options.frame_range, &mut warnings)
+    } else {
+        Default::default()
+    };
+    if !animation.frames.is_empty() {
+        log::info!(
+            "{}: {} animated transforms, frames {} to {}",
+            input.display(),
+            animation.locals.len(),
+            animation.frames[0],
+            animation.frames[animation.frames.len() - 1]
+        );
+    }
+
+    let mut layer = usd::scene_layer(&hierarchy, &meshes, &materials, &skeletons, &animation);
     usd::set_units(&mut layer, &units);
     if let Some(parent) = output.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent).map_err(|source| Error::Write {

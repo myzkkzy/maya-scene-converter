@@ -156,6 +156,71 @@ pub fn joint_matrix(a: &TransformAttrs) -> DMat4 {
         * DMat4::from_scale(a.scale)
 }
 
+/// The local matrix for `a` of a transform (or joint, `kind`).
+pub fn local_matrix(a: &TransformAttrs, kind: TransformKind) -> DMat4 {
+    match kind {
+        TransformKind::Joint => joint_matrix(a),
+        TransformKind::Transform => transform_matrix(a),
+    }
+}
+
+/// The attributes of the transform or joint `id`, as [`build_hierarchy`]
+/// reads them. Problems go to `warnings`.
+pub fn transform_attrs(
+    graph: &NodeGraph,
+    id: NodeId,
+    warnings: &mut Vec<String>,
+) -> TransformAttrs {
+    let mut ignored = Vec::new();
+    let mut b = HierarchyBuilder {
+        graph,
+        angle: angle_factor(graph.info.angle_unit.as_deref(), &mut ignored),
+        warnings,
+        stack: Vec::new(),
+    };
+    let node = graph.node(id);
+    b.attrs(id, &node.name, transform_kind(node))
+}
+
+/// Radians per angle unit of `graph` (degrees unless `currentUnit -a` says
+/// otherwise).
+pub fn radians_per_angle_unit(graph: &NodeGraph) -> f64 {
+    angle_factor(graph.info.angle_unit.as_deref(), &mut Vec::new())
+}
+
+fn transform_kind(node: &Node) -> TransformKind {
+    if node.node_type == "joint" {
+        TransformKind::Joint
+    } else {
+        TransformKind::Transform
+    }
+}
+
+/// Sets the channel `name` (`tx` or `translateX`, `rx`, `sx`, ...) of `a`
+/// to `value`, an angle in radians for rotations. `false` for other
+/// attributes.
+pub fn set_channel(a: &mut TransformAttrs, name: &str, value: f64) -> bool {
+    let (vector, axis) = match name {
+        "tx" | "translateX" => (&mut a.translate, 0),
+        "ty" | "translateY" => (&mut a.translate, 1),
+        "tz" | "translateZ" => (&mut a.translate, 2),
+        "rx" | "rotateX" => (&mut a.rotate, 0),
+        "ry" | "rotateY" => (&mut a.rotate, 1),
+        "rz" | "rotateZ" => (&mut a.rotate, 2),
+        "sx" | "scaleX" => (&mut a.scale, 0),
+        "sy" | "scaleY" => (&mut a.scale, 1),
+        "sz" | "scaleZ" => (&mut a.scale, 2),
+        _ => return false,
+    };
+    vector[axis] = value;
+    true
+}
+
+/// Whether the channel `name` is a rotation (its value is an angle).
+pub fn is_rotation_channel(name: &str) -> bool {
+    matches!(name, "rx" | "ry" | "rz" | "rotateX" | "rotateY" | "rotateZ")
+}
+
 /// Builds the transform hierarchy of `graph`. Problems (unknown rotate
 /// orders, cycles, ...) are added to `warnings`.
 pub fn build_hierarchy(graph: &NodeGraph, warnings: &mut Vec<String>) -> Hierarchy {
@@ -210,16 +275,9 @@ impl HierarchyBuilder<'_> {
                 .push(format!("{path}: the DAG has a cycle; skipped"));
             return None;
         }
-        let kind = if node.node_type == "joint" {
-            TransformKind::Joint
-        } else {
-            TransformKind::Transform
-        };
+        let kind = transform_kind(node);
         let attrs = self.attrs(id, &path, kind);
-        let local = match kind {
-            TransformKind::Joint => joint_matrix(&attrs),
-            TransformKind::Transform => transform_matrix(&attrs),
-        };
+        let local = local_matrix(&attrs, kind);
         let inherits = scalar(node, "it").is_none_or(|v| v != 0.0);
         let world = if inherits {
             parent_world * local

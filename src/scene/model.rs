@@ -5,6 +5,8 @@
 //! `world = parent * local`). [`usd_rows`] turns one into USD's row-major,
 //! row-vector layout.
 
+use std::collections::HashMap;
+
 use glam::{DMat4, DVec3};
 
 use super::graph::NodeId;
@@ -395,4 +397,14 @@ pub struct Skin {
     pub joint_weights: Vec<f64>,
     /// The mesh's world matrix at bind time (`geomMatrix`).
     pub geom_bind: DMat4,
+}
+
+/// Animation baked per frame (ADR 0005).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Animation {
+    /// The sampled frames, in increasing order. Empty when nothing is
+    /// animated.
+    pub frames: Vec<f64>,
+    /// Local matrices of animated transforms and joints, one per frame.
+    pub locals: HashMap<NodeId, Vec<DMat4>>,
 }

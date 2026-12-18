@@ -20,7 +20,7 @@ src/
     graph.rs         Node グラフ：ノード（名前・型・親・属性・追加属性）と接続、名前・DAG パスでの検索
     attr.rs          属性パス（.wl[3].w[1] など）と値の型（.ma・.mb で共通）、長い属性名 → 短い属性名
     from_ma.rs       .ma のコマンドを Maya と同じ順番で適用して Node グラフを作る
-    model.rs         Hierarchy・Transform（ローカル・ワールド行列）・Mesh・Material（割り当て）・Units・Texture・Skeleton・Skin
+    model.rs         Hierarchy・Transform（ローカル・ワールド行列）・Mesh・Material（割り当て）・Units・Texture・Skeleton・Skin・Animation
   ma/
     encoding.rs      //Codeset: に従って UTF-8 に変換（ADR 0014）
     lexer.rs         MEL のトークン化（文字列の + 連結・( ) 囲みを含む）、文の区切り
@@ -36,7 +36,7 @@ src/
     shading.rs       shadingEngine とオブジェクト全体・面ごとの割り当て、シェーダー → UsdPreviewSurface の値
     texture.rs       シェーダーにつながる file・place2dTexture・bump2d → テクスチャ
     skin.rs          joint 階層 → Skeleton（bindTransforms・restTransforms）・SkelRoot の位置（ADR 0020）、skinCluster のウェイト
-    anim.rs          animCurve の評価（#18）。今後 焼き込み
+    anim.rs          animCurve の評価（#18）とフレームごとの焼き込み（#19）
     units.rs         currentUnit（長さ・時間）・upAxis（top カメラの位置から。ADR 0017）
   usd/
     layer.rs         USD のレイヤー・prim・属性・値（Maya を知らない）
@@ -66,8 +66,8 @@ tests/
 | file ＋ place2dTexture（＋ bump2d の法線マップ） | `UsdUVTexture` ＋ `UsdPrimvarReader_float2`（＋ `UsdTransform2d`）（下の「テクスチャ」） |
 | joint 階層 | ルート joint ごとに `Skeleton`（joints / bindTransforms / restTransforms）。スキンするメッシュとの共通の親を `SkelRoot` にする（ADR 0020） |
 | skinCluster | Mesh に `SkelBindingAPI`：`skel:skeleton`、`primvars:skel:jointIndices` / `jointWeights`（vertex、elementSize＝1 頂点の最大影響数）、`primvars:skel:geomBindTransform`（`.gm`）。下の「スキン」 |
-| joint のアニメーション | `SkelAnimation`（translations / rotations / scales）をフレームごとに |
-| ほかの transform のアニメーション | `xformOp` の timeSamples をフレームごとに |
+| joint のアニメーション | `SkelAnimation`（translations / rotations / scales）をフレームごとに。Skeleton の子 `Animation` に置き、`skel:animationSource` で結ぶ |
+| ほかの transform のアニメーション | `xformOp:transform`（行列）の timeSamples をフレームごとに |
 | currentUnit linear | `metersPerUnit`（cm → 0.01）。値は変換しない |
 | currentUnit time | `timeCodesPerSecond` と `framesPerSecond`（film → 24、ntsc → 30、`29.97df` → 29.97 など） |
 | upAxis | `upAxis`（シーンに保存されないため、`top` カメラの位置から決める。ADR 0017） |
@@ -132,12 +132,15 @@ skinCluster で変形するメッシュに、UsdSkel の `SkelBindingAPI` を付
 
 ### アニメーションカーブ
 
-`animCurveTL` / `TA` / `TU` / `TT` を、任意のフレームで評価する（[ADR 0021](adr/0021-anim-curve-evaluation.md)）。USD への書き出し（焼き込み）は [#19](https://github.com/myzkkzy/maya-scene-converter/issues/19)。
+`animCurveTL` / `TA` / `TU` / `TT` を、任意のフレームで評価する（[ADR 0021](adr/0021-anim-curve-evaluation.md)）。評価した値は、1 フレームごとに USD の時間サンプルにする（[ADR 0005](adr/0005-bake-animation-per-frame.md)、#19）。
 
 - キーの間は、weighted でなければ Hermite 曲線、weighted なら接線の 1/3 にハンドルを置いた Bezier 曲線。out 接線が step・stepnext なら値を保つ・次の値に跳ぶ
 - 接線：fixed は保存された値、auto 系は AnimX の式、spline・linear・flat・clamped・plateau は推測した式
 - pre / post infinity：constant・linear・cycle・cycle with offset・oscillate
 - 時刻はフレーム、値はシーンの単位（角度は `currentUnit -a` の単位）。保存された接線は秒と内部単位とみなして直す
+- 焼き込むもの：transform・joint の translate・rotate・scale につながったカーブ。ほかの属性（visibility など）や、transform 以外のノードを動かすカーブは警告して書かない
+- フレーム：`--frame-range` の範囲、指定が無ければそれらのカーブのキーの範囲（playbackOptions は [#20](https://github.com/myzkkzy/maya-scene-converter/issues/20)）。`startTimeCode` / `endTimeCode` も書く
+- 値が変わらないもの（行列、SkelAnimation の translations・rotations・scales）は時間サンプルにせず、1 つの値で書く
 
 ## CLI
 ```
