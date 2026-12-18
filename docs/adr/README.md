@@ -49,3 +49,4 @@
 | [0017](0017-units-and-up-axis.md) | 単位はメタデータで伝え、upAxis は top カメラの位置から決める | 採用 |
 | [0018](0018-material-prims-in-looks-scope.md) | マテリアルは Looks スコープに置き、シェーダーの名前を付ける | 採用 |
 | [0019](0019-texture-paths.md) | テクスチャは出力先からの相対パスで参照し、コピーは出力先の textures/ に置く | 採用 |
+| [0020](0020-skeleton-per-root-joint.md) | ルート joint ごとに Skeleton を作り、スキンするメッシュとの共通の親を SkelRoot にする | 採用 |

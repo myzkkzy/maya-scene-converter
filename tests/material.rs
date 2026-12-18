@@ -14,7 +14,7 @@ fn materials() -> (Vec<Material>, Vec<String>, String) {
     let hierarchy = dag::build_hierarchy(&built.graph, &mut warnings);
     let mut meshes = mesh::build_meshes(&built.graph, &mut warnings);
     let materials = shading::assign_materials(&built.graph, &mut meshes, &mut warnings);
-    let text = usd::to_usda(&usd::scene_layer(&hierarchy, &meshes, &materials));
+    let text = usd::to_usda(&usd::scene_layer(&hierarchy, &meshes, &materials, &[]));
     let dir = common::out_dir().join("fixtures");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("shaders.usda"), &text).unwrap();

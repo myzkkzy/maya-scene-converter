@@ -1,8 +1,12 @@
-//! The model (hierarchy, meshes, materials) as a USD [`Layer`].
+//! The model (hierarchy, meshes, materials, skeletons) as a USD [`Layer`].
 //!
 //! - Each transform becomes an `Xform` with one `xformOp:transform` matrix
-//!   (its local matrix). Only transforms with a mesh somewhere below them
-//!   are written.
+//!   (its local matrix). Only transforms with a mesh or a joint somewhere
+//!   below them are written.
+//! - Each root joint and the joints below it become one `Skeleton` in the
+//!   root joint's place. The common parent of a skeleton and its skinned
+//!   meshes becomes a `SkelRoot`, or a new top `SkelRoot` holds them when
+//!   they share no parent (ADR 0020).
 //! - Each mesh becomes a `Mesh` prim under its transform. A mesh instanced
 //!   under several transforms is written under each of them.
 //! - Materials become `Material` prims in a `Looks` scope: under the root
@@ -11,20 +15,24 @@
 //!   `GeomSubset`s (family `materialBind`).
 //! - Prim names are made valid and unique among siblings (ADR 0015).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use glam::DVec3;
+use glam::{DMat4, DVec3};
 
 use super::layer::{Attribute, Layer, Metadata, Prim, Relationship, Value};
 use super::name::NameRegistry;
 use crate::scene::graph::NodeId;
 use crate::scene::model::{
-    Hierarchy, Material, MaterialBinding, Mesh, Surface, Texture, Transform, Units, UvTransform,
-    usd_rows,
+    Hierarchy, Joint, Material, MaterialBinding, Mesh, Skeleton, Surface, Texture, Transform,
+    TransformKind, Units, UvTransform, usd_rows,
 };
 
 /// Name of the scope that holds the materials.
 const LOOKS: &str = "Looks";
+
+/// Name of the `SkelRoot` made when a skeleton and its meshes share no
+/// parent (ADR 0020).
+const SKEL_ROOT: &str = "SkelRoot";
 
 /// What the prim builders look up.
 struct Context<'a> {
@@ -32,30 +40,90 @@ struct Context<'a> {
     /// shadingEngine -> path of its `Material` prim.
     material_paths: HashMap<NodeId, String>,
     material_names: HashMap<NodeId, String>,
+    /// Root joint -> its skeleton.
+    skeletons: HashMap<NodeId, &'a Skeleton>,
+    /// Transforms written as `SkelRoot` (none inside another).
+    skel_roots: HashSet<NodeId>,
 }
 
-/// Builds the layer for `hierarchy`, `meshes` and the `materials` they use.
-/// The layer metadata (units, up axis) is set with [`set_units`].
-pub fn scene_layer(hierarchy: &Hierarchy, meshes: &[Mesh], materials: &[Material]) -> Layer {
+/// A prim at the top of the layer.
+enum Top<'a> {
+    Transform(&'a Transform),
+    /// A new `SkelRoot` holding root transforms whose skeleton and meshes
+    /// share no parent (ADR 0020).
+    SkelRoot(Vec<&'a Transform>),
+}
+
+/// Builds the layer for `hierarchy`, `meshes`, the `materials` they use and
+/// the `skeletons`. The layer metadata (units, up axis) is set with
+/// [`set_units`].
+pub fn scene_layer(
+    hierarchy: &Hierarchy,
+    meshes: &[Mesh],
+    materials: &[Material],
+    skeletons: &[Skeleton],
+) -> Layer {
     let mut ctx = Context {
         meshes: meshes.iter().map(|m| (m.node, m)).collect(),
         material_paths: HashMap::new(),
         material_names: HashMap::new(),
+        skeletons: skeletons.iter().map(|s| (s.root, s)).collect(),
+        skel_roots: HashSet::new(),
     };
     let roots: Vec<&Transform> = hierarchy
         .roots
         .iter()
-        .filter(|t| has_mesh(t, &ctx))
+        .filter(|t| has_content(t, &ctx))
         .collect();
 
-    // Names of the root prims, and where the materials go.
+    // Roots holding a skeleton (or its meshes) that has no common parent
+    // go into one new SkelRoot, in place of the first of them.
+    let wrapped: HashSet<NodeId> = skeletons
+        .iter()
+        .filter(|s| s.skel_root.is_none())
+        .flat_map(|s| std::iter::once(s.root).chain(s.skinned.iter().copied()))
+        .filter_map(|node| roots.iter().find(|t| contains(t, node)).map(|t| t.node))
+        .collect();
+    let mut tops: Vec<Top> = Vec::new();
+    for &t in &roots {
+        if !wrapped.contains(&t.node) {
+            tops.push(Top::Transform(t));
+            continue;
+        }
+        match tops.iter_mut().find_map(|top| match top {
+            Top::SkelRoot(ts) => Some(ts),
+            Top::Transform(_) => None,
+        }) {
+            Some(ts) => ts.push(t),
+            None => tops.push(Top::SkelRoot(vec![t])),
+        }
+    }
+    let candidates: HashSet<NodeId> = skeletons.iter().filter_map(|s| s.skel_root).collect();
+    for top in &tops {
+        match top {
+            Top::Transform(t) => mark_skel_roots(t, &candidates, false, &mut ctx.skel_roots),
+            Top::SkelRoot(ts) => {
+                for t in ts {
+                    mark_skel_roots(t, &candidates, true, &mut ctx.skel_roots);
+                }
+            }
+        }
+    }
+
+    // Names of the top prims, and where the materials go.
     let mut names = NameRegistry::new();
-    let single_root = roots.len() == 1;
+    let single_root = tops.len() == 1;
     let top_looks = (!single_root && !materials.is_empty()).then(|| names.unique(LOOKS));
-    let root_names: Vec<String> = roots.iter().map(|t| names.unique(&t.name)).collect();
+    let top_names: Vec<String> = tops
+        .iter()
+        .map(|top| match top {
+            Top::Transform(t) => names.unique(&t.name),
+            Top::SkelRoot(_) => names.unique(SKEL_ROOT),
+        })
+        .collect();
     let looks_path = match &top_looks {
         Some(name) => format!("/{name}"),
-        None => format!("/{}/{LOOKS}", root_names.first().map_or("", String::as_str)),
+        None => format!("/{}/{LOOKS}", top_names.first().map_or("", String::as_str)),
     };
     let mut material_names = NameRegistry::new();
     let mut looks = Prim::new("Scope", LOOKS);
@@ -69,12 +137,24 @@ pub fn scene_layer(hierarchy: &Hierarchy, meshes: &[Mesh], materials: &[Material
             .push(material_prim(name, &looks_path, &m.surface));
     }
 
-    let mut root_prims: Vec<Prim> = roots
+    let reserve = (single_root && !materials.is_empty()).then_some(LOOKS);
+    let mut root_prims: Vec<Prim> = tops
         .iter()
-        .zip(root_names)
-        .map(|(t, name)| {
-            let reserve = (single_root && !materials.is_empty()).then_some(LOOKS);
-            transform_prim(t, name, &ctx, reserve)
+        .zip(top_names)
+        .map(|(top, name)| match top {
+            Top::Transform(t) => transform_prim(t, name, &ctx, reserve),
+            Top::SkelRoot(ts) => {
+                let mut child_names = NameRegistry::new();
+                if let Some(reserved) = reserve {
+                    child_names.unique(reserved);
+                }
+                let mut prim = Prim::new("SkelRoot", name);
+                prim.children = ts
+                    .iter()
+                    .map(|t| transform_prim(t, child_names.unique(&t.name), &ctx, None))
+                    .collect();
+                prim
+            }
         })
         .collect();
     if !materials.is_empty() {
@@ -100,6 +180,29 @@ pub fn scene_layer(hierarchy: &Hierarchy, meshes: &[Mesh], materials: &[Material
     }
 }
 
+/// Adds the transforms of `candidates` at or below `t` that are not inside
+/// another one (`inside`: `t` is already in a SkelRoot) to `out`. UsdSkel
+/// does not nest SkelRoots.
+fn mark_skel_roots(
+    t: &Transform,
+    candidates: &HashSet<NodeId>,
+    inside: bool,
+    out: &mut HashSet<NodeId>,
+) {
+    let is_candidate = candidates.contains(&t.node);
+    if is_candidate && !inside {
+        out.insert(t.node);
+    }
+    for child in &t.children {
+        mark_skel_roots(child, candidates, inside || is_candidate, out);
+    }
+}
+
+/// Whether the transform or shape `node` is `t` or below it.
+fn contains(t: &Transform, node: NodeId) -> bool {
+    t.node == node || t.shapes.contains(&node) || t.children.iter().any(|c| contains(c, node))
+}
+
 /// Sets the layer metadata for `units`: `metersPerUnit`, `upAxis`, and
 /// `timeCodesPerSecond` = `framesPerSecond` (one time code per Maya frame).
 pub fn set_units(layer: &mut Layer, units: &Units) {
@@ -109,15 +212,20 @@ pub fn set_units(layer: &mut Layer, units: &Units) {
     layer.frames_per_second = Some(units.frames_per_second);
 }
 
-/// Whether a mesh is written somewhere below `t`.
-fn has_mesh(t: &Transform, ctx: &Context) -> bool {
-    t.shapes.iter().any(|id| ctx.meshes.contains_key(id))
-        || t.children.iter().any(|c| has_mesh(c, ctx))
+/// Whether `t` is written: it is a joint, or has a mesh or a joint below it.
+fn has_content(t: &Transform, ctx: &Context) -> bool {
+    t.kind == TransformKind::Joint
+        || t.shapes.iter().any(|id| ctx.meshes.contains_key(id))
+        || t.children.iter().any(|c| has_content(c, ctx))
 }
 
-/// The `Xform` for `t`, which must have a mesh below it. `reserve` is a
-/// child name to keep free (for the `Looks` scope).
+/// The `Xform` (or `SkelRoot`, or `Skeleton` for a root joint) for `t`,
+/// which must have content ([`has_content`]). `reserve` is a child name to
+/// keep free (for the `Looks` scope).
 fn transform_prim(t: &Transform, name: String, ctx: &Context, reserve: Option<&str>) -> Prim {
+    if let Some(skeleton) = ctx.skeletons.get(&t.node) {
+        return skeleton_prim(t, name, skeleton, ctx);
+    }
     let mut child_names = NameRegistry::new();
     if let Some(reserved) = reserve {
         child_names.unique(reserved);
@@ -139,7 +247,7 @@ fn transform_prim(t: &Transform, name: String, ctx: &Context, reserve: Option<&s
     children.extend(
         t.children
             .iter()
-            .filter(|c| has_mesh(c, ctx))
+            .filter(|c| has_content(c, ctx))
             .map(|c| transform_prim(c, child_names.unique(&c.name), ctx, None)),
     );
 
@@ -147,7 +255,12 @@ fn transform_prim(t: &Transform, name: String, ctx: &Context, reserve: Option<&s
     if !t.inherits_transform {
         op_order.insert(0, "!resetXformStack!".into());
     }
-    let mut prim = Prim::new("Xform", name).with_attribute(Attribute::new(
+    let prim_type = if ctx.skel_roots.contains(&t.node) {
+        "SkelRoot"
+    } else {
+        "Xform"
+    };
+    let mut prim = Prim::new(prim_type, name).with_attribute(Attribute::new(
         "xformOp:transform",
         "matrix4d",
         Value::Matrix4d(usd_rows(&t.local)),
@@ -159,6 +272,77 @@ fn transform_prim(t: &Transform, name: String, ctx: &Context, reserve: Option<&s
         prim = prim.with_attribute(invisible());
     }
     prim.children = children;
+    prim
+}
+
+/// The `Skeleton` for the root joint `t` (ADR 0020). It takes the root
+/// joint's place, so it has no transform of its own; the joints'
+/// `restTransforms` start from the root joint's local matrix.
+fn skeleton_prim(t: &Transform, name: String, skeleton: &Skeleton, ctx: &Context) -> Prim {
+    // Joint paths: sanitized names, unique among the joint's siblings.
+    let mut registries: HashMap<Option<usize>, NameRegistry> = HashMap::new();
+    let mut tokens: Vec<String> = Vec::with_capacity(skeleton.joints.len());
+    for joint in &skeleton.joints {
+        let own = registries
+            .entry(joint.parent)
+            .or_default()
+            .unique(&joint.name);
+        let token = match joint.parent {
+            Some(p) => format!("{}/{own}", tokens[p]),
+            None => own,
+        };
+        tokens.push(token);
+    }
+    let matrices = |f: fn(&Joint) -> DMat4| {
+        Value::Matrix4dArray(skeleton.joints.iter().map(|j| usd_rows(&f(j))).collect())
+    };
+    let mut prim = Prim::new("Skeleton", name)
+        .with_attribute(Attribute::new("joints", "token[]", Value::TokenArray(tokens)).uniform())
+        .with_attribute(
+            Attribute::new("bindTransforms", "matrix4d[]", matrices(|j| j.bind)).uniform(),
+        )
+        .with_attribute(
+            Attribute::new("restTransforms", "matrix4d[]", matrices(|j| j.rest)).uniform(),
+        );
+    if !t.inherits_transform {
+        prim = prim.with_attribute(
+            Attribute::new(
+                "xformOpOrder",
+                "token[]",
+                Value::TokenArray(vec!["!resetXformStack!".into()]),
+            )
+            .uniform(),
+        );
+    }
+
+    // Transforms under joints, placed where they are now relative to the
+    // skeleton's space (they do not follow the joints).
+    let skeleton_world = if t.inherits_transform {
+        t.world * t.local.inverse()
+    } else {
+        DMat4::IDENTITY
+    };
+    let mut child_names = NameRegistry::new();
+    let mut stack = vec![t];
+    while let Some(joint) = stack.pop() {
+        for child in &joint.children {
+            if child.kind == TransformKind::Joint {
+                stack.push(child);
+            } else if has_content(child, ctx) {
+                let placed = Transform {
+                    local: skeleton_world.inverse() * child.world,
+                    inherits_transform: true,
+                    ..child.clone()
+                };
+                prim.children.push(transform_prim(
+                    &placed,
+                    child_names.unique(&child.name),
+                    ctx,
+                    None,
+                ));
+            }
+        }
+    }
     prim
 }
 
@@ -496,7 +680,7 @@ mod tests {
         let mut meshes = mesh::build_meshes(&built.graph, &mut warnings);
         let materials = shading::assign_materials(&built.graph, &mut meshes, &mut warnings);
         assert!(warnings.is_empty(), "{warnings:?}");
-        to_usda(&scene_layer(&h, &meshes, &materials))
+        to_usda(&scene_layer(&h, &meshes, &materials, &[]))
     }
 
     const TRIANGLE: &str = r#"createNode transform -n "grp";
@@ -579,7 +763,7 @@ def Xform "grp"
         let mut copy = meshes[0].clone();
         copy.node = built.graph.find("s2").unwrap();
         meshes.push(copy);
-        let layer = scene_layer(&h, &meshes, &[]);
+        let layer = scene_layer(&h, &meshes, &[], &[]);
         let names: Vec<&str> = layer.root_prims[0]
             .children
             .iter()

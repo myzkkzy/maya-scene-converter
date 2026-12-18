@@ -253,6 +253,10 @@ fn tidy_number(mut text: String) -> String {
     if text.ends_with(".0") {
         text.truncate(text.len() - 2);
     }
+    // Negative zero (from inverted matrices and the like) reads as 0.
+    if text == "-0" {
+        return "0".into();
+    }
     text
 }
 
@@ -651,7 +655,7 @@ def Xform "Root" (
     #[test]
     fn numbers_use_the_shortest_round_trip_form() {
         assert_eq!(fmt_f64(1.0), "1");
-        assert_eq!(fmt_f64(-0.0), "-0");
+        assert_eq!(fmt_f64(-0.0), "0");
         assert_eq!(fmt_f64(0.01), "0.01");
         assert_eq!(fmt_f64(1.0 / 3.0), "0.3333333333333333");
         assert_eq!(fmt_f64(1e-10), "1e-10");

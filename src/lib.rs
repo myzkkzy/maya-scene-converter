@@ -69,6 +69,7 @@ pub fn convert(input: &Path, options: &ConvertOptions) -> Result<Report> {
     let hierarchy = build::dag::build_hierarchy(&built.graph, &mut warnings);
     let mut meshes = build::mesh::build_meshes(&built.graph, &mut warnings);
     let mut materials = build::shading::assign_materials(&built.graph, &mut meshes, &mut warnings);
+    let skeletons = build::skin::build_skeletons(&built.graph, &hierarchy, &meshes, &mut warnings);
     texture_files::place_textures(
         &mut materials,
         input,
@@ -77,17 +78,18 @@ pub fn convert(input: &Path, options: &ConvertOptions) -> Result<Report> {
         &mut warnings,
     )?;
     log::info!(
-        "{}: {} transforms, {} meshes, {} materials, {} m per unit, {} fps, {:?} up",
+        "{}: {} transforms, {} meshes, {} materials, {} skeletons, {} m per unit, {} fps, {:?} up",
         input.display(),
         hierarchy.iter().count(),
         meshes.len(),
         materials.len(),
+        skeletons.len(),
         units.meters_per_unit,
         units.frames_per_second,
         units.up_axis
     );
 
-    let mut layer = usd::scene_layer(&hierarchy, &meshes, &materials);
+    let mut layer = usd::scene_layer(&hierarchy, &meshes, &materials, &skeletons);
     usd::set_units(&mut layer, &units);
     if let Some(parent) = output.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent).map_err(|source| Error::Write {
