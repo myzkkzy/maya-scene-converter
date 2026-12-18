@@ -10,7 +10,7 @@
 3. **コミットしてこまめに push する**
 4. **早めに PR を出す**：作業中は Draft。本文に `Closes #番号`、マイルストーンを付ける
 5. **CI を通し、レビューを受ける**
-6. **マージする**：ユーザーがスカッシュマージする。マージ後にブランチを消す。**Claude はマージしない**
+6. **マージする**：スカッシュマージし、マージ後にブランチを消す。マージするのはユーザーか、ユーザーが許可したときの Claude（[ADR 0016](adr/0016-claude-merges-with-permission.md)）。**許可の無い PR は Claude はマージしない**
 7. **リリースする**：main のコミットにタグ `vX.Y.Z` を付けると、リリースのワークフローが動く（[#28](https://github.com/myzkkzy/maya-scene-converter/issues/28)）。タグを付けるのはユーザー
 
 main は常にビルドとテストが通る状態に保つ。main へ直接コミットしない。develop・release ブランチは作らない。
@@ -97,7 +97,7 @@ Linux・macOS は M7（[#29](https://github.com/myzkkzy/maya-scene-converter/iss
 4. 実装とテストを書く。テストの方針は [testing.md](testing.md)
 5. PR を出す前のチェックを通す
 6. 決めごとが増えたら ADR を追加する。docs（architecture.md の対応表など）も更新する
-7. コミットして push し、PR を出す。マージはユーザーに任せる
+7. コミットして push し、PR を出す。ユーザーがマージを許可したら、最新のコミットで CI が通っていることを確かめてスカッシュマージし、ブランチを消す
 
 ### Claude がユーザーに確認すること
 - Maya の仕様（属性の意味・計算の順番など）が docs に無く、確かめようがないとき
@@ -106,6 +106,7 @@ Linux・macOS は M7（[#29](https://github.com/myzkkzy/maya-scene-converter/iss
 - ADR を追加・変更するとき
 - 新しい crate を足すとき
 - リポジトリの設定を変えるとき、タグを付けてリリースするとき
+- PR をマージするとき（許可を得てからマージする）
 - issue の範囲を超える変更が必要になったとき
 
 ### Claude が書かないもの
