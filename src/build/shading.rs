@@ -22,6 +22,7 @@ use crate::scene::graph::{NodeGraph, NodeId};
 use glam::DVec3;
 
 use super::dag::{scalar, vec3};
+use super::texture;
 use crate::scene::graph::Node;
 use crate::scene::model::{FaceGroup, Material, MaterialBinding, Mesh, Surface};
 
@@ -80,8 +81,8 @@ fn surface_shader(graph: &NodeGraph, engine: NodeId) -> Option<NodeId> {
 /// The surface shader of `engine` as UsdPreviewSurface inputs. Shaders that
 /// cannot be converted become grey ([`Surface::default`]) with a warning.
 ///
-/// Values connected from other nodes (textures) are read as their unconnected
-/// value here; textures arrive with #15.
+/// File textures connected to the shader are added as [`Surface::textures`]
+/// ([`texture`]).
 pub fn surface(
     graph: &NodeGraph,
     engine: NodeId,
@@ -99,16 +100,18 @@ pub fn surface(
         return Surface::default();
     };
     let node = graph.node(shader);
-    match node.node_type.as_str() {
+    let mut surface = match node.node_type.as_str() {
         t @ ("lambert" | "blinn" | "phong") => lambert_family(Some(node), t),
         t @ ("standardSurface" | "aiStandardSurface") => standard_surface(node, t),
         other => {
             warnings.push(format!(
                 "material {name}: shader type {other} is not supported; using grey"
             ));
-            Surface::default()
+            return Surface::default();
         }
-    }
+    };
+    surface.textures = texture::surface_textures(graph, shader, name, warnings);
+    surface
 }
 
 /// Maya's lambert, and blinn and phong, which add a highlight to it.
@@ -236,11 +239,12 @@ fn standard_surface(node: &Node, node_type: &str) -> Surface {
         ior: float_attr(node, &["sior", "specularIOR", "specular_IOR"], 1.5),
         clearcoat: float_attr(node, &["ct", "coat"], 0.0).clamp(0.0, 1.0),
         opacity: mean(opacity).clamp(0.0, 1.0),
+        ..Surface::default()
     }
 }
 
 /// The first of `names` that is set on `node`, or `default`.
-fn float_attr(node: &Node, names: &[&str], default: f64) -> f64 {
+pub(super) fn float_attr(node: &Node, names: &[&str], default: f64) -> f64 {
     names
         .iter()
         .find_map(|name| scalar(node, name))
@@ -249,7 +253,7 @@ fn float_attr(node: &Node, names: &[&str], default: f64) -> f64 {
 
 /// The first `(compound, children)` of `names` that is set on `node`, or
 /// `default` in every channel.
-fn color_attr(node: &Node, names: &[(&str, [&str; 3])], default: f64) -> [f64; 3] {
+pub(super) fn color_attr(node: &Node, names: &[(&str, [&str; 3])], default: f64) -> [f64; 3] {
     let unset = DVec3::splat(f64::NAN);
     names
         .iter()

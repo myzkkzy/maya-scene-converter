@@ -33,7 +33,8 @@ src/
     dag.rs           transform 階層・ローカル行列（t, r, ro, s, sh, rp, rpt, sp, spt, ra、joint の jo・is）・ワールド行列
     mesh.rs          頂点・面・UV・法線（ハード・ソフトエッジから計算）。デフォーマーの付いたメッシュは Orig の形を使う
     triangulate.rs   穴のある面の三角形分割
-    shading.rs       shadingEngine とオブジェクト全体・面ごとの割り当て、シェーダー → UsdPreviewSurface の値（今後 file ノード）
+    shading.rs       shadingEngine とオブジェクト全体・面ごとの割り当て、シェーダー → UsdPreviewSurface の値
+    texture.rs       シェーダーにつながる file・place2dTexture・bump2d → テクスチャ
     skin.rs          joint 階層・skinCluster
     anim.rs          animCurve の評価と焼き込み
     units.rs         currentUnit（長さ・時間）・upAxis（top カメラの位置から。ADR 0017）
@@ -43,6 +44,7 @@ src/
     scene.rs         モデル（階層・メッシュ・マテリアル）→ レイヤー
     writer.rs        .usda の書き出し
     usdz.rs          usdz パッケージ
+  texture_files.rs   テクスチャのファイルを探し、出力先からの相対パスにする・コピーする（ADR 0019）
   report.rs          警告・エラーの集計
 tests/
   fixtures/          手書きの最小 .ma
@@ -61,7 +63,7 @@ tests/
 | shadingEngine（オブジェクト全体） | Mesh の `material:binding`。マテリアルは `Looks` スコープの `Material`（ADR 0018） |
 | shadingEngine（面ごと：`instObjGroups[i].objectGroups[k]` と `.gcl` のコンポーネント） | `GeomSubset`（familyName=materialBind）＋ `material:binding` |
 | lambert / blinn / phong / standardSurface / aiStandardSurface | `Material` ＋ `UsdPreviewSurface`（下の表。そのほかのシェーダーは灰色にして警告） |
-| file ＋ place2dTexture | `UsdUVTexture` ＋ `UsdPrimvarReader_float2`（＋ `UsdTransform2d`） |
+| file ＋ place2dTexture（＋ bump2d の法線マップ） | `UsdUVTexture` ＋ `UsdPrimvarReader_float2`（＋ `UsdTransform2d`）（下の「テクスチャ」） |
 | joint 階層 | `SkelRoot` ＞ `Skeleton`（joints / bindTransforms / restTransforms） |
 | skinCluster | `primvars:skel:jointIndices` / `jointWeights`、`skel:geomBindTransform` |
 | joint のアニメーション | `SkelAnimation`（translations / rotations / scales）をフレームごとに |
@@ -72,7 +74,7 @@ tests/
 
 ### シェーダー → UsdPreviewSurface
 
-各 `Material` に `Shader "PreviewSurface"`（`info:id = "UsdPreviewSurface"`）を 1 つ置き、`outputs:surface` をつなぐ。値は Maya の属性の値（つながっていない値）。テクスチャ（file ノード）と法線（bump2d）は [#15](https://github.com/myzkkzy/maya-scene-converter/issues/15) で入れる。
+各 `Material` に `Shader "PreviewSurface"`（`info:id = "UsdPreviewSurface"`）を 1 つ置き、`outputs:surface` をつなぐ。値は Maya の属性の値（つながっていない値）。テクスチャがつながる入力は、下の「テクスチャ」のとおり。
 
 | UsdPreviewSurface | lambert | blinn | phong | standardSurface / aiStandardSurface |
 |---|---|---|---|---|
@@ -93,6 +95,29 @@ tests/
 - 上の表に無いシェーダー（surfaceShader・ramp・phongE・layeredShader など）と、シェーダーの無い shadingEngine は、灰色（lambert の既定値と同じ `diffuseColor` 0.4、ハイライトなし）にして警告する
 - 読み込む側によって `opacity` の扱いが違う。Blender は 1 未満の一定の `opacity` を Transmission（1 − opacity）として読む
 
+### テクスチャ
+
+シェーダーの入力に file ノードがつながっているとき、`Material` の中に UsdUVTexture を置き、UsdPreviewSurface の入力をそれにつなぐ（入力の値も残す）。
+
+| シェーダーの入力 | UsdPreviewSurface | 掛けるもの |
+|---|---|---|
+| lambert 系の `color`、standardSurface 系の `baseColor` | `diffuseColor` | lambert 系は `diffuse`、standardSurface 系は `base` |
+| lambert 系の `incandescence`、standardSurface 系の `emissionColor` | `emissiveColor` | standardSurface 系は `emission` |
+| blinn・phong の `specularColor` | `specularColor` | |
+| standardSurface 系の `metalness` | `metallic` | |
+| blinn の `eccentricity`、standardSurface 系の `specularRoughness` | `roughness` | |
+| lambert 系の `transparency`、standardSurface 系の `opacity` | `opacity` | lambert 系は 1 − 値 |
+| `normalCamera` ← bump2d（`bumpInterp` = 1：接空間の法線マップ） | `normal` | scale 2・bias −1（[0, 1] → [−1, 1]）、`sourceColorSpace = "raw"` |
+
+- **出力**：`outColor` は色の入力に `rgb`、1 つの値の入力に `r` でつなぐ。`outColorR/G/B` は `r`・`g`・`b`、`outAlpha` は `a`。`outTransparency` は 1 − `a` として扱う
+- **scale・bias**：file の `colorGain`・`colorOffset`（アルファは `alphaGain`・`alphaOffset`）に、上の表の「掛けるもの」を掛けた値
+- **`sourceColorSpace`**：file の `colorSpace` に `raw`・`linear`・`ACEScg` を含めば `raw`、`sRGB` を含めば `sRGB`、どちらでもない・設定されていなければ `auto`（8 ビットの画像は sRGB とみなされる）
+- **UV**：`UsdPrimvarReader_float2`（`varname = "st"`、1 つめの UV セット）から読む。Maya の uvChooser（2 つめ以降の UV セットを使う設定）には対応しない
+- **place2dTexture**：`wrapU/V` と `mirrorU/V` を `wrapS/T`（`repeat`・`mirror`、wrap しないときは `clamp`）にする。`repeatUV`・`offset`・`rotateUV` は UsdTransform2d にする。Maya は UV をリピート・オフセットしたあと、タイルの中心（0.5, 0.5）で回すとして、`scale` = `repeatUV`、`rotation` = `rotateUV`、`translation` = R(`offset` − 0.5) + 0.5 にする（回す向きと順番は Maya で確かめていない）。`coverage`・`translateFrame`・`rotateFrame` は使わず、既定値でなければ警告する
+- **ファイルのパス**：出力先からの相対パスにする。`--copy-textures` では出力先の `textures/` にコピーする（ADR 0019）
+- **対応しないもの（警告して入力の値を使う）**：file 以外のテクスチャ（ramp・checker・layeredTexture など）、bump2d の高さのバンプ（`bumpInterp` = 0）とオブジェクト空間の法線マップ、bump2d 以外の `normalCamera`。UDIM（`uvTilingMode`）は警告して、ファイル名のまま書く
+
+
 
 ## CLI
 ```
@@ -106,7 +131,7 @@ msc <入力.ma|.mb|フォルダ> [-o <出力先>] [--format usda|usdz] [--recurs
 | `--recursive` | フォルダの中のサブフォルダも変換 | [#25](https://github.com/myzkkzy/maya-scene-converter/issues/25) |
 | `--frame-range` | 焼き込むフレーム範囲。省略時は再生範囲 | [#20](https://github.com/myzkkzy/maya-scene-converter/issues/20) |
 | `--no-anim` / `--no-skin` | アニメーション・スキンを出力しない | [#20](https://github.com/myzkkzy/maya-scene-converter/issues/20) / [#17](https://github.com/myzkkzy/maya-scene-converter/issues/17) |
-| `--copy-textures` | テクスチャを出力先にコピーし、相対パスで参照 | [#15](https://github.com/myzkkzy/maya-scene-converter/issues/15) |
+| `--copy-textures` | テクスチャを出力先の `textures/` にコピーし、`./textures/<名前>` で参照（ADR 0019） | [#15](https://github.com/myzkkzy/maya-scene-converter/issues/15) |
 | `-v` | 詳しいログ | [#12](https://github.com/myzkkzy/maya-scene-converter/issues/12) |
 
 - 終了コード：成功（警告ありも含む）0、失敗 1（一括変換で 1 つでも失敗があれば 1）、引数の誤り 2（clap の既定）
