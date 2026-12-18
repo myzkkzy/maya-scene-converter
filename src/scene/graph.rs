@@ -44,6 +44,9 @@ pub struct Node {
     pub node_type: String,
     /// DAG parent (transforms and shapes). `None` for DG nodes and DAG roots.
     pub parent: Option<NodeId>,
+    /// More DAG parents of an instanced node (`parent -add`).
+    pub instance_parents: Vec<NodeId>,
+    /// DAG children, including instanced ones.
     pub children: Vec<NodeId>,
     /// `rename -uid`
     pub uid: Option<String>,
@@ -61,6 +64,7 @@ impl Node {
             name,
             node_type,
             parent: None,
+            instance_parents: Vec::new(),
             children: Vec::new(),
             uid: None,
             implicit: false,
@@ -265,17 +269,24 @@ impl NodeGraph {
         }
     }
 
-    /// Whether the parents of `id`, nearest first, are `ancestors` reversed
-    /// (and nothing more when `absolute`).
+    /// Whether a chain of parents of `id` (primary or instance parents),
+    /// nearest first, is `ancestors` reversed (and nothing more when
+    /// `absolute`).
     fn ancestors_match(&self, id: NodeId, ancestors: &[&str], absolute: bool) -> bool {
-        let mut current = self.node(id).parent;
-        for expected in ancestors.iter().rev() {
-            match current {
-                Some(p) if self.node(p).name == *expected => current = self.node(p).parent,
-                _ => return false,
-            }
-        }
-        !absolute || current.is_none()
+        let node = self.node(id);
+        let Some((expected, rest)) = ancestors.split_last() else {
+            return !absolute || (node.parent.is_none() && node.instance_parents.is_empty());
+        };
+        self.parents(id)
+            .any(|p| self.node(p).name == *expected && self.ancestors_match(p, rest, absolute))
+    }
+
+    /// The primary parent, then the instance parents.
+    pub fn parents(&self, id: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+        let node = self.node(id);
+        node.parent
+            .into_iter()
+            .chain(node.instance_parents.iter().copied())
     }
 
     /// The full DAG path, e.g. `|pCube1|pCube1Shape`. For DG nodes it is
@@ -298,6 +309,16 @@ impl NodeGraph {
         if let Some(parent) = parent {
             self.nodes[parent.0].children.push(child);
         }
+    }
+
+    /// Adds `parent` as another DAG parent of `child` (`parent -add`, an
+    /// instance).
+    pub fn add_instance_parent(&mut self, child: NodeId, parent: NodeId) {
+        if self.parents(child).any(|p| p == parent) {
+            return;
+        }
+        self.nodes[child.0].instance_parents.push(parent);
+        self.nodes[parent.0].children.push(child);
     }
 
     pub fn rename(&mut self, id: NodeId, new_name: &str) {

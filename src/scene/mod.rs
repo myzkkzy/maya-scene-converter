@@ -4,12 +4,12 @@
 //! - [`attr`]: attribute values and paths (`.uvst[0].uvsp[0:13]`)
 //! - [`graph`]: nodes, DAG hierarchy and connections
 //! - [`mod@from_ma`]: builds the graph from a parsed `.ma` file
-//!
-//! Planned: `model` (Mesh, Material, ... built by `build/`).
+//! - [`model`]: the DCC-independent model built by `build/`
 
 pub mod attr;
 pub mod from_ma;
 pub mod graph;
+pub mod model;
 
 pub use attr::{AttrData, AttrPath, Index, Segment, Value};
 pub use from_ma::{Built, from_ma};

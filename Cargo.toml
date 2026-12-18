@@ -12,6 +12,7 @@ anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }
 encoding_rs = "0.8.35"
 env_logger = "0.11.13"
+glam = "0.34.3"
 log = "0.4.35"
 thiserror = "2.0.21"
 
