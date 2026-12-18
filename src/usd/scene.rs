@@ -13,6 +13,10 @@
 //!   prim when there is one, at the top otherwise (ADR 0018). A mesh binds
 //!   its material with `material:binding`; materials of some faces go on
 //!   `GeomSubset`s (family `materialBind`).
+//! - Baked animation (ADR 0005): an animated transform gets time samples on
+//!   its `xformOp:transform`; a skeleton with animated joints gets a
+//!   `SkelAnimation` child, bound with `skel:animationSource`. Values that do
+//!   not change are written once, without time samples.
 //! - Prim names are made valid and unique among siblings (ADR 0015).
 
 use std::cell::RefCell;
@@ -24,8 +28,8 @@ use super::layer::{Attribute, Layer, ListOp, Metadata, Prim, Property, Relations
 use super::name::NameRegistry;
 use crate::scene::graph::NodeId;
 use crate::scene::model::{
-    Hierarchy, Joint, Material, MaterialBinding, Mesh, Skeleton, Skin, Surface, Texture, Transform,
-    TransformKind, Units, UvTransform, usd_rows,
+    Animation, Hierarchy, Joint, Material, MaterialBinding, Mesh, Skeleton, Skin, Surface, Texture,
+    Transform, TransformKind, Units, UvTransform, usd_rows,
 };
 
 /// Name of the scope that holds the materials.
@@ -48,6 +52,7 @@ struct Context<'a> {
     /// Root joint -> path of its `Skeleton` prim, filled while the prims
     /// are built.
     skeleton_paths: RefCell<HashMap<NodeId, String>>,
+    animation: &'a Animation,
 }
 
 /// A prim at the top of the layer.
@@ -66,6 +71,7 @@ pub fn scene_layer(
     meshes: &[Mesh],
     materials: &[Material],
     skeletons: &[Skeleton],
+    animation: &Animation,
 ) -> Layer {
     let mut ctx = Context {
         meshes: meshes.iter().map(|m| (m.node, m)).collect(),
@@ -74,6 +80,7 @@ pub fn scene_layer(
         skeletons: skeletons.iter().map(|s| (s.root, s)).collect(),
         skel_roots: HashSet::new(),
         skeleton_paths: RefCell::new(HashMap::new()),
+        animation,
     };
     let roots: Vec<&Transform> = hierarchy
         .roots
@@ -147,7 +154,7 @@ pub fn scene_layer(
         .iter()
         .zip(top_names)
         .map(|(top, name)| match top {
-            Top::Transform(t) => transform_prim(t, name, &ctx, reserve, ""),
+            Top::Transform(t) => transform_prim(t, name, &ctx, reserve, "", true),
             Top::SkelRoot(ts) => {
                 let mut child_names = NameRegistry::new();
                 if let Some(reserved) = reserve {
@@ -157,7 +164,9 @@ pub fn scene_layer(
                 let mut prim = Prim::new("SkelRoot", name);
                 prim.children = ts
                     .iter()
-                    .map(|t| transform_prim(t, child_names.unique(&t.name), &ctx, None, &path))
+                    .map(|t| {
+                        transform_prim(t, child_names.unique(&t.name), &ctx, None, &path, true)
+                    })
                     .collect();
                 prim
             }
@@ -186,8 +195,104 @@ pub fn scene_layer(
             _ => None,
         },
         root_prims,
+        start_time_code: animation.frames.first().copied(),
+        end_time_code: animation.frames.last().copied(),
         ..Layer::default()
     }
+}
+
+/// `attribute` with `values` (one per frame of `frames`): a default value
+/// when they are all the same (or there is just one), else time samples.
+fn sampled<T: PartialEq>(
+    mut attribute: Attribute,
+    frames: &[f64],
+    values: Vec<T>,
+    to_value: impl Fn(&T) -> Value,
+) -> Attribute {
+    match values.as_slice() {
+        [] => {}
+        [first, rest @ ..] if rest.iter().all(|v| v == first) => {
+            attribute.value = Some(to_value(first));
+        }
+        _ => {
+            attribute.time_samples = frames
+                .iter()
+                .zip(&values)
+                .map(|(&frame, v)| (frame, to_value(v)))
+                .collect();
+        }
+    }
+    attribute
+}
+
+/// `v` in single precision, with rounding noise such as `cos(90°)` (6e-17)
+/// written as 0.
+fn tidy(v: f64) -> f32 {
+    if v.abs() < 1e-12 { 0.0 } else { v as f32 }
+}
+
+/// Name of the `SkelAnimation` prim under an animated `Skeleton`.
+const SKEL_ANIMATION: &str = "Animation";
+
+/// The `SkelAnimation` of `skeleton` (joint `tokens`) when one of its joints
+/// is animated: each joint's local matrix per frame (the rest matrix for
+/// joints without animation), split into translation, rotation and scale.
+fn skel_animation(skeleton: &Skeleton, tokens: &[String], ctx: &Context) -> Option<Prim> {
+    let animation = ctx.animation;
+    if !skeleton
+        .joints
+        .iter()
+        .any(|j| animation.locals.contains_key(&j.node))
+    {
+        return None;
+    }
+    let mut translations = Vec::with_capacity(animation.frames.len());
+    let mut rotations = Vec::with_capacity(animation.frames.len());
+    let mut scales = Vec::with_capacity(animation.frames.len());
+    for f in 0..animation.frames.len() {
+        let mut t = Vec::with_capacity(skeleton.joints.len());
+        let mut r = Vec::with_capacity(skeleton.joints.len());
+        let mut s = Vec::with_capacity(skeleton.joints.len());
+        for joint in &skeleton.joints {
+            let local = animation
+                .locals
+                .get(&joint.node)
+                .map_or(joint.rest, |m| m[f]);
+            let (scale, rotation, translation) = local.to_scale_rotation_translation();
+            t.push(translation.to_array().map(tidy));
+            let q = rotation.normalize();
+            r.push([q.w, q.x, q.y, q.z].map(tidy));
+            s.push(scale.to_array().map(tidy));
+        }
+        translations.push(t);
+        rotations.push(r);
+        scales.push(s);
+    }
+    let frames = &animation.frames;
+    Some(
+        Prim::new("SkelAnimation", SKEL_ANIMATION)
+            .with_attribute(
+                Attribute::new("joints", "token[]", Value::TokenArray(tokens.to_vec())).uniform(),
+            )
+            .with_attribute(sampled(
+                Attribute::declare("translations", "float3[]"),
+                frames,
+                translations,
+                |v| Value::Float3Array(v.clone()),
+            ))
+            .with_attribute(sampled(
+                Attribute::declare("rotations", "quatf[]"),
+                frames,
+                rotations,
+                |v| Value::Float4Array(v.clone()),
+            ))
+            .with_attribute(sampled(
+                Attribute::declare("scales", "half3[]"),
+                frames,
+                scales,
+                |v| Value::Float3Array(v.clone()),
+            )),
+    )
 }
 
 /// Adds the transforms of `candidates` at or below `t` that are not inside
@@ -238,6 +343,7 @@ fn transform_prim(
     ctx: &Context,
     reserve: Option<&str>,
     parent_path: &str,
+    animate: bool,
 ) -> Prim {
     let path = format!("{parent_path}/{name}");
     if let Some(skeleton) = ctx.skeletons.get(&t.node) {
@@ -268,7 +374,7 @@ fn transform_prim(
         t.children
             .iter()
             .filter(|c| has_content(c, ctx))
-            .map(|c| transform_prim(c, child_names.unique(&c.name), ctx, None, &path)),
+            .map(|c| transform_prim(c, child_names.unique(&c.name), ctx, None, &path, true)),
     );
 
     let mut op_order = vec!["xformOp:transform".to_string()];
@@ -280,10 +386,12 @@ fn transform_prim(
     } else {
         "Xform"
     };
-    let mut prim = Prim::new(prim_type, name).with_attribute(Attribute::new(
-        "xformOp:transform",
-        "matrix4d",
-        Value::Matrix4d(usd_rows(&t.local)),
+    let samples = ctx.animation.locals.get(&t.node).filter(|_| animate);
+    let mut prim = Prim::new(prim_type, name).with_attribute(sampled(
+        Attribute::declare("xformOp:transform", "matrix4d"),
+        &ctx.animation.frames,
+        samples.map_or_else(|| vec![t.local], Clone::clone),
+        |m| Value::Matrix4d(usd_rows(m)),
     ));
     prim = prim.with_attribute(
         Attribute::new("xformOpOrder", "token[]", Value::TokenArray(op_order)).uniform(),
@@ -322,6 +430,7 @@ fn skeleton_prim(
     let matrices = |f: fn(&Joint) -> DMat4| {
         Value::Matrix4dArray(skeleton.joints.iter().map(|j| usd_rows(&f(j))).collect())
     };
+    let animation = skel_animation(skeleton, &tokens, ctx);
     let mut prim = Prim::new("Skeleton", name)
         .with_attribute(Attribute::new("joints", "token[]", Value::TokenArray(tokens)).uniform())
         .with_attribute(
@@ -349,6 +458,12 @@ fn skeleton_prim(
         DMat4::IDENTITY
     };
     let mut child_names = NameRegistry::new();
+    if let Some(animation) = animation {
+        let anim_path = format!("{path}/{}", child_names.unique(SKEL_ANIMATION));
+        prim = with_api_schema(prim, "SkelBindingAPI")
+            .with_relationship(Relationship::new("skel:animationSource", anim_path));
+        prim.children.push(animation);
+    }
     let mut stack = vec![t];
     while let Some(joint) = stack.pop() {
         for child in &joint.children {
@@ -366,6 +481,7 @@ fn skeleton_prim(
                     ctx,
                     None,
                     path,
+                    false,
                 ));
             }
         }
@@ -790,7 +906,13 @@ mod tests {
         let mut meshes = mesh::build_meshes(&built.graph, &mut warnings);
         let materials = shading::assign_materials(&built.graph, &mut meshes, &mut warnings);
         assert!(warnings.is_empty(), "{warnings:?}");
-        to_usda(&scene_layer(&h, &meshes, &materials, &[]))
+        to_usda(&scene_layer(
+            &h,
+            &meshes,
+            &materials,
+            &[],
+            &Default::default(),
+        ))
     }
 
     const TRIANGLE: &str = r#"createNode transform -n "grp";
@@ -873,7 +995,7 @@ def Xform "grp"
         let mut copy = meshes[0].clone();
         copy.node = built.graph.find("s2").unwrap();
         meshes.push(copy);
-        let layer = scene_layer(&h, &meshes, &[], &[]);
+        let layer = scene_layer(&h, &meshes, &[], &[], &Default::default());
         let names: Vec<&str> = layer.root_prims[0]
             .children
             .iter()

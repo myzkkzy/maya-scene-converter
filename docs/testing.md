@@ -27,6 +27,7 @@ Maya・Python・OpenUSD を使わずに確かめる（[ADR 0009](adr/0009-no-pyt
 | `texture_inputs.ma` | file テクスチャをシェーダーのいろいろな入力につないだ三角形 4 つ（色・透明度・ラフネス・メタリック・法線マップ・place2dTexture、警告になるもの） |
 | `textures/checker.png` | 上の 2 つが使う 64×64 のチェッカー柄の画像（Blender で作成） |
 | `two_joints_skin.ma` | グループ `character` の下の joint 2 本と、それにスキンした四角形 2 枚のメッシュ（bindPreMatrix はすべての回転が 0 の姿勢、ファイルの姿勢は joint1 を Z 30°。ウェイトは Maya と同じ `.wl[0:5].w` の形で、x = 0 が joint1、x = 2 が半々、x = 4 が joint2） |
+| `two_joints_anim.ma` | `two_joints_skin.ma` にアニメーションを足したもの（フレーム 1〜25、linear：joint2 の rotateZ 0→90、character の translateX 0→24、変わらない translateY、焼き込まない joint1 の visibility） |
 | `anim_tangents.ma` | つながっていない animCurve 18 個（接線の種類・weighted・保存された接線の単位・pre / post infinity ごとに 1 つ）。期待値は tests/anim.rs で計算式から求める |
 | `plane.ma` | 2×2 分割の平面（頂点 9・ソフトエッジ 12・四角形 4・UV 9） |
 | `uv_sets.ma` | UV セットが 2 つ（`map1`・`lightmap`）ある四角形 1 枚 |

@@ -26,11 +26,15 @@
 
 use std::f64::consts::PI;
 
+use crate::options::FrameRange;
 use crate::scene::attr::{AttrData, Index};
-use crate::scene::graph::{Node, NodeGraph};
-use crate::scene::model::Units;
+use crate::scene::graph::{Node, NodeGraph, NodeId};
+use crate::scene::model::{Animation, TransformKind, Units};
 
-use super::dag::{numbers, scalar};
+use super::dag::{
+    TransformAttrs, is_rotation_channel, local_matrix, numbers, radians_per_angle_unit, scalar,
+    set_channel, transform_attrs,
+};
 
 /// What a curve's values are, for the units of saved tangents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -569,6 +573,98 @@ fn indexed(node: &Node, path: &str, width: usize) -> Vec<Option<Vec<f64>>> {
         }
     }
     out
+}
+
+/// Bakes the animation curves that drive transforms and joints, one sample
+/// per frame over `range` (every whole frame from its start), or over the
+/// keys of those curves when `range` is `None` (ADR 0005). Attributes other
+/// than translate, rotate and scale, and curves driving other nodes, are
+/// warnings.
+pub fn bake_animation(
+    graph: &NodeGraph,
+    units: &Units,
+    range: Option<FrameRange>,
+    warnings: &mut Vec<String>,
+) -> Animation {
+    let curve_units = CurveUnits::of_scene(graph, units);
+    let radians = radians_per_angle_unit(graph);
+    // Curves by the node and channel they drive, in file order.
+    let mut driven: Vec<(NodeId, Vec<(String, AnimCurve)>)> = Vec::new();
+    for connection in graph.connections() {
+        let source = graph.node(connection.source.node);
+        let Some(kind) = CurveKind::of_node_type(&source.node_type) else {
+            continue;
+        };
+        let target = connection.destination.node;
+        let node = graph.node(target);
+        let channel = connection.destination.attr.to_string();
+        if !matches!(node.node_type.as_str(), "transform" | "joint") {
+            warnings.push(format!(
+                "{}.{channel} is animated by {}; only transforms and joints are baked",
+                node.name, source.name
+            ));
+            continue;
+        }
+        if !set_channel(&mut TransformAttrs::default(), &channel, 0.0) {
+            warnings.push(format!(
+                "{}.{channel} is animated by {}; only translate, rotate and scale are baked",
+                node.name, source.name
+            ));
+            continue;
+        }
+        let Some(curve) = read_curve(source, kind, &curve_units) else {
+            continue;
+        };
+        match driven.iter_mut().find(|(id, _)| *id == target) {
+            Some((_, curves)) => curves.push((channel, curve)),
+            None => driven.push((target, vec![(channel, curve)])),
+        }
+    }
+    if driven.is_empty() {
+        return Animation::default();
+    }
+
+    let (start, end) = match range {
+        Some(range) => (range.start, range.end),
+        None => driven
+            .iter()
+            .flat_map(|(_, curves)| curves.iter())
+            .flat_map(|(_, curve)| curve.keys.iter().map(|k| k.time))
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), t| {
+                (lo.min(t), hi.max(t))
+            }),
+    };
+    let count = ((end - start + 1e-9).floor() as usize) + 1;
+    let frames: Vec<f64> = (0..count).map(|i| start + i as f64).collect();
+
+    let locals = driven
+        .into_iter()
+        .map(|(id, curves)| {
+            let base = transform_attrs(graph, id, &mut Vec::new());
+            let kind = graph.node(id).node_type.as_str();
+            let kind = if kind == "joint" {
+                TransformKind::Joint
+            } else {
+                TransformKind::Transform
+            };
+            let matrices = frames
+                .iter()
+                .map(|&frame| {
+                    let mut attrs = base;
+                    for (channel, curve) in &curves {
+                        let mut value = curve.evaluate(frame);
+                        if is_rotation_channel(channel) {
+                            value *= radians;
+                        }
+                        set_channel(&mut attrs, channel, value);
+                    }
+                    local_matrix(&attrs, kind)
+                })
+                .collect();
+            (id, matrices)
+        })
+        .collect();
+    Animation { frames, locals }
 }
 
 #[cfg(test)]

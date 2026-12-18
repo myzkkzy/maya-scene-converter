@@ -18,7 +18,7 @@ fn convert(name: &str) -> (Vec<Mesh>, String) {
     let materials = shading::assign_materials(&built.graph, &mut meshes, &mut warnings);
     let units = units::scene_units(&built.graph, &mut warnings);
     assert!(warnings.is_empty(), "{name}: {warnings:?}");
-    let mut layer = usd::scene_layer(&hierarchy, &meshes, &materials, &[]);
+    let mut layer = usd::scene_layer(&hierarchy, &meshes, &materials, &[], &Default::default());
     usd::set_units(&mut layer, &units);
     let text = usd::to_usda(&layer);
     check_syntax(&text);
