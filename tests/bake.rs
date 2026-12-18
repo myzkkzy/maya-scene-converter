@@ -1,4 +1,4 @@
-//! Animation baked per frame into USD time samples (#19, ADR 0005).
+//! Animation baked per frame into USD time samples and its frame range (#19, #20, ADR 0005).
 
 mod common;
 
@@ -62,12 +62,71 @@ fn rz(degrees: f64) -> DMat4 {
 }
 
 #[test]
-fn frames_cover_the_keys() {
+fn frames_follow_the_playback_range() {
     let baked = bake_fixture(None);
-    let expected: Vec<f64> = (1..=25).map(f64::from).collect();
+    let expected: Vec<f64> = (1..=30).map(f64::from).collect();
     assert_eq!(baked.animation.frames, expected);
     assert!(baked.text.contains("startTimeCode = 1\n"), "{}", baked.text);
-    assert!(baked.text.contains("endTimeCode = 25\n"));
+    assert!(baked.text.contains("endTimeCode = 30\n"));
+    // Past the last key the curves hold their value.
+    let character = &baked.animation.locals[&node(&baked.graph, "character")];
+    assert!(character[29].abs_diff_eq(t(24.0, 0.0, 0.0), 1e-9));
+}
+
+/// The fixture without its `sceneConfigurationScriptNode`, or with `script`
+/// in place of its playbackOptions command.
+fn fixture_with_playback(script: Option<&str>) -> ma::Document {
+    let text = std::fs::read_to_string(common::fixture("two_joints_anim.ma")).unwrap();
+    let saved = "playbackOptions -min 1 -max 30 -ast 1 -aet 40 ";
+    assert!(text.contains(saved));
+    let text = match script {
+        Some(script) => text.replace(saved, script),
+        None => text
+            .lines()
+            .filter(|l| !l.contains("sceneConfigurationScriptNode") && !l.contains(saved))
+            .collect::<Vec<_>>()
+            .join("\n"),
+    };
+    ma::parse(text.as_bytes()).unwrap()
+}
+
+#[test]
+fn frames_cover_the_keys_without_a_playback_range() {
+    let doc = fixture_with_playback(None);
+    let baked = bake_doc(&doc, None, "two_joints_anim_keys.usda");
+    let expected: Vec<f64> = (1..=25).map(f64::from).collect();
+    assert_eq!(baked.animation.frames, expected);
+    assert!(baked.text.contains("endTimeCode = 25\n"), "{}", baked.text);
+}
+
+#[test]
+fn unreadable_playback_range_falls_back_to_the_keys() {
+    let doc = fixture_with_playback(Some("playbackOptions -ast 1 -aet 40"));
+    let baked = bake_doc(&doc, None, "two_joints_anim_no_range.usda");
+    assert_eq!(baked.animation.frames.len(), 25);
+    assert!(
+        baked
+            .warnings
+            .iter()
+            .any(|w| w.contains("sceneConfigurationScriptNode has no readable playback range")),
+        "{:?}",
+        baked.warnings
+    );
+}
+
+#[test]
+fn playback_range_may_start_before_the_keys() {
+    let doc = fixture_with_playback(Some("playbackOptions -min -2 -max 3"));
+    let baked = bake_doc(&doc, None, "two_joints_anim_early.usda");
+    assert_eq!(baked.animation.frames, vec![-2.0, -1.0, 0.0, 1.0, 2.0, 3.0]);
+    assert!(
+        baked.text.contains("startTimeCode = -2\n"),
+        "{}",
+        baked.text
+    );
+    // Before the first key the curves hold their first value.
+    let character = &baked.animation.locals[&node(&baked.graph, "character")];
+    assert!(character[0].abs_diff_eq(t(0.0, 0.0, 0.0), 1e-9));
 }
 
 #[test]

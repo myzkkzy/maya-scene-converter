@@ -228,3 +228,41 @@ fn parse_errors_fail_with_the_file_and_line() {
     assert!(err.contains("broken.ma") && err.contains("line"), "{err}");
     assert!(!dir.join("broken.usda").exists());
 }
+
+/// Converts the animated fixture with `extra` options and returns the `.usda`.
+fn convert_anim(name: &str, extra: &[&str]) -> String {
+    let dir = work_dir(name);
+    let output = dir.join("two_joints_anim.usda");
+    let input = common::fixture("two_joints_anim.ma");
+    let mut args = vec![input.to_str().unwrap(), "-o", output.to_str().unwrap()];
+    args.extend_from_slice(extra);
+    let o = msc(&args);
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+    std::fs::read_to_string(&output).unwrap()
+}
+
+#[test]
+fn animation_is_baked_over_the_playback_range_by_default() {
+    let text = convert_anim("anim_default", &[]);
+    assert!(text.contains("startTimeCode = 1\n"), "{text}");
+    assert!(text.contains("endTimeCode = 30\n"), "{text}");
+    assert!(text.contains("timeSamples"), "{text}");
+}
+
+#[test]
+fn frame_range_option_overrides_the_playback_range() {
+    let text = convert_anim("anim_range", &["--frame-range", "5:10"]);
+    assert!(text.contains("startTimeCode = 5\n"), "{text}");
+    assert!(text.contains("endTimeCode = 10\n"), "{text}");
+    assert!(text.contains("        10: "), "{text}");
+    assert!(!text.contains("        11: "), "{text}");
+}
+
+#[test]
+fn no_anim_writes_the_scene_without_animation() {
+    let text = convert_anim("anim_none", &["--no-anim"]);
+    for absent in ["TimeCode", "timeSamples", "SkelAnimation"] {
+        assert!(!text.contains(absent), "{absent}:\n{text}");
+    }
+    assert!(text.contains(r#"def Skeleton "#), "{text}");
+}
