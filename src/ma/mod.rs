@@ -2,8 +2,8 @@
 //!
 //! bytes --[`encoding`]--> UTF-8 text --[`lexer`]--> statements --[`parser`]--> [`Document`]
 //!
-//! The result is a list of typed commands in file order. Building the node
-//! graph from them is #8.
+//! The result is a list of typed commands in file order;
+//! [`crate::scene::from_ma()`] builds the node graph from them.
 
 pub mod command;
 pub mod encoding;

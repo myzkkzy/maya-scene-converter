@@ -17,14 +17,15 @@ src/
   main.rs            CLI（clap）。引数を解釈して変換を呼び、結果と警告を表示する
   lib.rs             変換の入口 convert(input, options) -> Report
   scene/
-    graph.rs         Node グラフ：ノード（名前・型・親・属性・追加属性）と接続
-    attr.rs          属性パス（.wl[3].w[1] など）と値の型
+    graph.rs         Node グラフ：ノード（名前・型・親・属性・追加属性）と接続、名前・DAG パスでの検索
+    attr.rs          属性パス（.wl[3].w[1] など）と値の型（.ma・.mb で共通）、長い属性名 → 短い属性名
+    from_ma.rs       .ma のコマンドを Maya と同じ順番で適用して Node グラフを作る
     model.rs         Mesh / Material / Texture / Skeleton / Skin / AnimCurve / Xform
   ma/
     encoding.rs      //Codeset: に従って UTF-8 に変換（ADR 0014）
     lexer.rs         MEL のトークン化（文字列の + 連結・( ) 囲みを含む）、文の区切り
-    command.rs       コマンドの型（Command・SetAttr・AttrData）
-    parser.rs        createNode / setAttr / connectAttr / parent / file などをコマンドの型へ。Node グラフへの組み立ては scene/（#8）
+    command.rs       コマンドの型（Command・SetAttr）。値の型は scene/attr.rs
+    parser.rs        createNode / setAttr / connectAttr / parent / file などをコマンドの型へ。Node グラフへの組み立ては scene/from_ma.rs
   mb/
     iff.rs           IFF チャンク（FOR4/FOR8、LIS4/LIS8、CAT4/CAT8）
     reader.rs        チャンク → Node グラフ
