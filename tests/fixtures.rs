@@ -21,6 +21,8 @@ fn fixtures_exist() {
         "face_with_hole.ma",
         "plane.ma",
         "shaders.ma",
+        "texture_inputs.ma",
+        "textured_cube.ma",
         "uv_sets.ma",
     ] {
         assert!(

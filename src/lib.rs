@@ -10,6 +10,7 @@ pub mod mb;
 pub mod options;
 pub mod report;
 pub mod scene;
+pub mod texture_files;
 pub mod usd;
 
 pub use error::{Error, Result};
@@ -67,7 +68,14 @@ pub fn convert(input: &Path, options: &ConvertOptions) -> Result<Report> {
     let units = build::units::scene_units(&built.graph, &mut warnings);
     let hierarchy = build::dag::build_hierarchy(&built.graph, &mut warnings);
     let mut meshes = build::mesh::build_meshes(&built.graph, &mut warnings);
-    let materials = build::shading::assign_materials(&built.graph, &mut meshes, &mut warnings);
+    let mut materials = build::shading::assign_materials(&built.graph, &mut meshes, &mut warnings);
+    texture_files::place_textures(
+        &mut materials,
+        input,
+        &output,
+        options.copy_textures,
+        &mut warnings,
+    )?;
     log::info!(
         "{}: {} transforms, {} meshes, {} materials, {} m per unit, {} fps, {:?} up",
         input.display(),

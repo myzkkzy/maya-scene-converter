@@ -19,7 +19,8 @@ use super::layer::{Attribute, Layer, Metadata, Prim, Relationship, Value};
 use super::name::NameRegistry;
 use crate::scene::graph::NodeId;
 use crate::scene::model::{
-    Hierarchy, Material, MaterialBinding, Mesh, Surface, Transform, Units, usd_rows,
+    Hierarchy, Material, MaterialBinding, Mesh, Surface, Texture, Transform, Units, UvTransform,
+    usd_rows,
 };
 
 /// Name of the scope that holds the materials.
@@ -164,16 +165,50 @@ fn transform_prim(t: &Transform, name: String, ctx: &Context, reserve: Option<&s
 /// Name of the UsdPreviewSurface shader prim inside each material.
 const PREVIEW_SURFACE: &str = "PreviewSurface";
 
+/// Name of the UV reader shader prim in materials with textures.
+const UV_READER: &str = "stReader";
+
 /// A `Material` named `name` in the scope at `looks_path`, with one
 /// UsdPreviewSurface shader.
 fn material_prim(name: String, looks_path: &str, surface: &Surface) -> Prim {
-    let shader_path = format!("{looks_path}/{name}/{PREVIEW_SURFACE}");
+    let material_path = format!("{looks_path}/{name}");
+    let shader_path = format!("{material_path}/{PREVIEW_SURFACE}");
+    let mut names = NameRegistry::new();
+    names.unique(PREVIEW_SURFACE);
+    let mut children = Vec::new();
+    // `UsdPreviewSurface input -> texture output path`.
+    let mut connections: HashMap<&str, String> = HashMap::new();
+    if surface.textures.iter().next().is_some() {
+        let reader = names.unique(UV_READER);
+        let reader_output = format!("{material_path}/{reader}.outputs:result");
+        children.push(uv_reader(&reader));
+        for (input, texture) in surface.textures.iter() {
+            let mut st = reader_output.clone();
+            if let Some(transform) = &texture.transform {
+                let place = names.unique(&format!("{}_place2d", texture.name));
+                st = format!("{material_path}/{place}.outputs:result");
+                children.push(uv_transform(&place, transform, &reader_output));
+            }
+            let prim_name = names.unique(&texture.name);
+            let (output, _) = texture.output.attribute();
+            connections.insert(
+                input,
+                format!("{material_path}/{prim_name}.outputs:{output}"),
+            );
+            children.push(uv_texture(&prim_name, texture, &st));
+        }
+    }
+
     let color = |c: [f64; 3]| Value::Float3(c.map(|v| v as f32));
     let float = |v: f64| Value::Float(v as f32);
     let input = |name: &str, type_name: &str, value: Value| {
-        Attribute::new(format!("inputs:{name}"), type_name, value)
+        let attribute = Attribute::new(format!("inputs:{name}"), type_name, value);
+        match connections.get(name) {
+            Some(path) => attribute.with_connection(path.clone()),
+            None => attribute,
+        }
     };
-    let shader = Prim::new("Shader", PREVIEW_SURFACE)
+    let mut shader = Prim::new("Shader", PREVIEW_SURFACE)
         .with_attribute(
             Attribute::new("info:id", "token", Value::Token("UsdPreviewSurface".into())).uniform(),
         )
@@ -189,7 +224,13 @@ fn material_prim(name: String, looks_path: &str, surface: &Surface) -> Prim {
             color(surface.emissive_color),
         ))
         .with_attribute(input("ior", "float", float(surface.ior)))
-        .with_attribute(input("metallic", "float", float(surface.metallic)))
+        .with_attribute(input("metallic", "float", float(surface.metallic)));
+    if let Some(path) = connections.get("normal") {
+        shader = shader.with_attribute(
+            Attribute::declare("inputs:normal", "normal3f").with_connection(path.clone()),
+        );
+    }
+    let shader = shader
         .with_attribute(input("opacity", "float", float(surface.opacity)))
         .with_attribute(input("roughness", "float", float(surface.roughness)))
         .with_attribute(input(
@@ -203,12 +244,102 @@ fn material_prim(name: String, looks_path: &str, surface: &Surface) -> Prim {
             Value::Int(i64::from(surface.use_specular_workflow)),
         ))
         .with_attribute(Attribute::declare("outputs:surface", "token"));
-    Prim::new("Material", name)
+    let mut material = Prim::new("Material", name)
         .with_attribute(
             Attribute::declare("outputs:surface", "token")
                 .with_connection(format!("{shader_path}.outputs:surface")),
         )
-        .with_child(shader)
+        .with_child(shader);
+    for child in children {
+        material = material.with_child(child);
+    }
+    material
+}
+
+/// `uniform token info:id = "<id>"`
+fn shader_id(id: &str) -> Attribute {
+    Attribute::new("info:id", "token", Value::Token(id.into())).uniform()
+}
+
+/// Reads the first UV set (`primvars:st`).
+fn uv_reader(name: &str) -> Prim {
+    Prim::new("Shader", name)
+        .with_attribute(shader_id("UsdPrimvarReader_float2"))
+        .with_attribute(Attribute::new(
+            "inputs:varname",
+            "string",
+            Value::String("st".into()),
+        ))
+        .with_attribute(Attribute::declare("outputs:result", "float2"))
+}
+
+/// A place2dTexture's repeat, offset and rotation, applied to `st`.
+fn uv_transform(name: &str, transform: &UvTransform, st: &str) -> Prim {
+    let float2 = |v: [f64; 2]| Value::Float2(v.map(|x| x as f32));
+    Prim::new("Shader", name)
+        .with_attribute(shader_id("UsdTransform2d"))
+        .with_attribute(Attribute::declare("inputs:in", "float2").with_connection(st))
+        .with_attribute(Attribute::new(
+            "inputs:rotation",
+            "float",
+            Value::Float(transform.rotation as f32),
+        ))
+        .with_attribute(Attribute::new(
+            "inputs:scale",
+            "float2",
+            float2(transform.scale),
+        ))
+        .with_attribute(Attribute::new(
+            "inputs:translation",
+            "float2",
+            float2(transform.translation),
+        ))
+        .with_attribute(Attribute::declare("outputs:result", "float2"))
+}
+
+/// A file node, reading the UVs from `st`.
+fn uv_texture(name: &str, texture: &Texture, st: &str) -> Prim {
+    let float4 = |v: [f64; 4]| Value::Float4(v.map(|x| x as f32));
+    let token = |v: &str| Value::Token(v.into());
+    let mut prim = Prim::new("Shader", name)
+        .with_attribute(shader_id("UsdUVTexture"))
+        .with_attribute(Attribute::new(
+            "inputs:file",
+            "asset",
+            Value::Asset(texture.asset.clone()),
+        ));
+    if texture.bias != [0.0; 4] {
+        prim = prim.with_attribute(Attribute::new(
+            "inputs:bias",
+            "float4",
+            float4(texture.bias),
+        ));
+    }
+    if texture.scale != [1.0; 4] {
+        prim = prim.with_attribute(Attribute::new(
+            "inputs:scale",
+            "float4",
+            float4(texture.scale),
+        ));
+    }
+    let (output, output_type) = texture.output.attribute();
+    prim.with_attribute(Attribute::new(
+        "inputs:sourceColorSpace",
+        "token",
+        token(texture.color_space.token()),
+    ))
+    .with_attribute(Attribute::declare("inputs:st", "float2").with_connection(st))
+    .with_attribute(Attribute::new(
+        "inputs:wrapS",
+        "token",
+        token(texture.wrap[0].token()),
+    ))
+    .with_attribute(Attribute::new(
+        "inputs:wrapT",
+        "token",
+        token(texture.wrap[1].token()),
+    ))
+    .with_attribute(Attribute::declare(format!("outputs:{output}"), output_type))
 }
 
 /// Adds `MaterialBindingAPI` and `material:binding` to `prim`.

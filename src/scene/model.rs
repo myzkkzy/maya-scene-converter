@@ -141,6 +141,8 @@ pub struct Surface {
     pub ior: f64,
     pub clearcoat: f64,
     pub opacity: f64,
+    /// File textures connected to the inputs (#15).
+    pub textures: SurfaceTextures,
 }
 
 impl Default for Surface {
@@ -157,6 +159,7 @@ impl Default for Surface {
             ior: 1.5,
             clearcoat: 0.0,
             opacity: 1.0,
+            textures: SurfaceTextures::default(),
         }
     }
 }
@@ -207,4 +210,138 @@ impl UpAxis {
             UpAxis::Z => "Z",
         }
     }
+}
+
+/// The UsdPreviewSurface inputs that read a texture instead of their value.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SurfaceTextures {
+    pub diffuse_color: Option<Texture>,
+    pub emissive_color: Option<Texture>,
+    pub specular_color: Option<Texture>,
+    pub metallic: Option<Texture>,
+    pub roughness: Option<Texture>,
+    pub opacity: Option<Texture>,
+    /// A tangent-space normal map.
+    pub normal: Option<Texture>,
+}
+
+impl SurfaceTextures {
+    /// `(UsdPreviewSurface input, texture)` for every connected input.
+    pub fn iter(&self) -> impl Iterator<Item = (&'static str, &Texture)> {
+        [
+            ("diffuseColor", &self.diffuse_color),
+            ("emissiveColor", &self.emissive_color),
+            ("specularColor", &self.specular_color),
+            ("metallic", &self.metallic),
+            ("roughness", &self.roughness),
+            ("opacity", &self.opacity),
+            ("normal", &self.normal),
+        ]
+        .into_iter()
+        .filter_map(|(input, t)| Some((input, t.as_ref()?)))
+    }
+
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut Texture> {
+        [
+            &mut self.diffuse_color,
+            &mut self.emissive_color,
+            &mut self.specular_color,
+            &mut self.metallic,
+            &mut self.roughness,
+            &mut self.opacity,
+            &mut self.normal,
+        ]
+        .into_iter()
+        .filter_map(Option::as_mut)
+    }
+}
+
+/// A Maya `file` node read as a UsdUVTexture.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Texture {
+    /// The file node's name.
+    pub name: String,
+    /// `fileTextureName` as written in the scene.
+    pub file: String,
+    /// The path written to USD. The build step sets it to `file`; the
+    /// converter then makes it relative to the output (ADR 0019).
+    pub asset: String,
+    pub color_space: ColorSpace,
+    /// Which output of the texture the input reads.
+    pub output: TextureOutput,
+    /// `texture * scale + bias`, per RGBA channel.
+    pub scale: [f64; 4],
+    pub bias: [f64; 4],
+    /// `(u, v)`
+    pub wrap: [Wrap; 2],
+    /// From the place2dTexture node, if it moves the UVs.
+    pub transform: Option<UvTransform>,
+}
+
+/// UsdUVTexture `sourceColorSpace`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ColorSpace {
+    Auto,
+    Srgb,
+    Raw,
+}
+
+impl ColorSpace {
+    pub fn token(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Srgb => "sRGB",
+            Self::Raw => "raw",
+        }
+    }
+}
+
+/// UsdUVTexture outputs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextureOutput {
+    Rgb,
+    R,
+    G,
+    B,
+    A,
+}
+
+impl TextureOutput {
+    /// `(name, USD type)`
+    pub fn attribute(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Rgb => ("rgb", "float3"),
+            Self::R => ("r", "float"),
+            Self::G => ("g", "float"),
+            Self::B => ("b", "float"),
+            Self::A => ("a", "float"),
+        }
+    }
+}
+
+/// UsdUVTexture `wrapS` / `wrapT`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wrap {
+    Repeat,
+    Mirror,
+    Clamp,
+}
+
+impl Wrap {
+    pub fn token(self) -> &'static str {
+        match self {
+            Self::Repeat => "repeat",
+            Self::Mirror => "mirror",
+            Self::Clamp => "clamp",
+        }
+    }
+}
+
+/// UsdTransform2d: `uv * scale`, rotated by `rotation` degrees
+/// counterclockwise, then moved by `translation`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct UvTransform {
+    pub scale: [f64; 2],
+    pub rotation: f64,
+    pub translation: [f64; 2],
 }
