@@ -36,6 +36,8 @@ src/
     anim.rs          animCurve の評価と焼き込み
     units.rs         currentUnit・upAxis
   usd/
+    layer.rs         USD のレイヤー・prim・属性・値（Maya を知らない）
+    name.rs          prim 名を USD の識別子に直す（ADR 0015）
     writer.rs        .usda の書き出し
     usdz.rs          usdz パッケージ
   report.rs          警告・エラーの集計

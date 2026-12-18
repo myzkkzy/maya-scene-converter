@@ -44,3 +44,4 @@
 | [0012](0012-verify-mb-with-public-samples.md) | .mb は公開サンプルで確かめる | 採用 |
 | [0013](0013-pin-rust-toolchain.md) | Rust のツールチェーンを固定する | 採用 |
 | [0014](0014-utf8-internally.md) | 内部は UTF-8 で扱い、入力の文字コードを変換する | 採用 |
+| [0015](0015-ascii-prim-names.md) | USD の prim 名は ASCII の識別子にする | 提案 |
