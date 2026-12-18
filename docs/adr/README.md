@@ -50,3 +50,4 @@
 | [0018](0018-material-prims-in-looks-scope.md) | マテリアルは Looks スコープに置き、シェーダーの名前を付ける | 採用 |
 | [0019](0019-texture-paths.md) | テクスチャは出力先からの相対パスで参照し、コピーは出力先の textures/ に置く | 採用 |
 | [0020](0020-skeleton-per-root-joint.md) | ルート joint ごとに Skeleton を作り、スキンするメッシュとの共通の親を SkelRoot にする | 採用 |
+| [0021](0021-anim-curve-evaluation.md) | animCurve の評価は AnimX の計算式に従い、公開されていない接線は推測で求める | 提案 |

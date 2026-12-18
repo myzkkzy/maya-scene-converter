@@ -20,7 +20,7 @@ src/
     graph.rs         Node グラフ：ノード（名前・型・親・属性・追加属性）と接続、名前・DAG パスでの検索
     attr.rs          属性パス（.wl[3].w[1] など）と値の型（.ma・.mb で共通）、長い属性名 → 短い属性名
     from_ma.rs       .ma のコマンドを Maya と同じ順番で適用して Node グラフを作る
-    model.rs         Hierarchy・Transform（ローカル・ワールド行列）・Mesh・Material（割り当て）・Units・Texture・Skeleton・Skin。今後 AnimCurve
+    model.rs         Hierarchy・Transform（ローカル・ワールド行列）・Mesh・Material（割り当て）・Units・Texture・Skeleton・Skin
   ma/
     encoding.rs      //Codeset: に従って UTF-8 に変換（ADR 0014）
     lexer.rs         MEL のトークン化（文字列の + 連結・( ) 囲みを含む）、文の区切り
@@ -36,7 +36,7 @@ src/
     shading.rs       shadingEngine とオブジェクト全体・面ごとの割り当て、シェーダー → UsdPreviewSurface の値
     texture.rs       シェーダーにつながる file・place2dTexture・bump2d → テクスチャ
     skin.rs          joint 階層 → Skeleton（bindTransforms・restTransforms）・SkelRoot の位置（ADR 0020）、skinCluster のウェイト
-    anim.rs          animCurve の評価と焼き込み
+    anim.rs          animCurve の評価（#18）。今後 焼き込み
     units.rs         currentUnit（長さ・時間）・upAxis（top カメラの位置から。ADR 0017）
   usd/
     layer.rs         USD のレイヤー・prim・属性・値（Maya を知らない）
@@ -129,6 +129,15 @@ skinCluster で変形するメッシュに、UsdSkel の `SkelBindingAPI` を付
 - **`geomBindTransform`**：skinCluster の `geomMatrix`（バインドしたときのメッシュのワールド行列）
 - メッシュの形は、変形前の Orig メッシュ（ADR 0006）。2 つ以上の skinCluster が重なるときは、メッシュに近いものだけを使って警告する
 
+
+### アニメーションカーブ
+
+`animCurveTL` / `TA` / `TU` / `TT` を、任意のフレームで評価する（[ADR 0021](adr/0021-anim-curve-evaluation.md)）。USD への書き出し（焼き込み）は [#19](https://github.com/myzkkzy/maya-scene-converter/issues/19)。
+
+- キーの間は、weighted でなければ Hermite 曲線、weighted なら接線の 1/3 にハンドルを置いた Bezier 曲線。out 接線が step・stepnext なら値を保つ・次の値に跳ぶ
+- 接線：fixed は保存された値、auto 系は AnimX の式、spline・linear・flat・clamped・plateau は推測した式
+- pre / post infinity：constant・linear・cycle・cycle with offset・oscillate
+- 時刻はフレーム、値はシーンの単位（角度は `currentUnit -a` の単位）。保存された接線は秒と内部単位とみなして直す
 
 ## CLI
 ```
