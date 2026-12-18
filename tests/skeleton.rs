@@ -4,12 +4,13 @@ mod common;
 
 use glam::{DMat4, DVec3};
 use msc::build::{dag, mesh, shading, skin};
-use msc::scene::model::Skeleton;
+use msc::scene::model::{Mesh, Skeleton};
 use msc::{ma, scene, usd};
 
 struct Converted {
     graph: scene::graph::NodeGraph,
     skeletons: Vec<Skeleton>,
+    meshes: Vec<Mesh>,
     warnings: Vec<String>,
     text: String,
 }
@@ -21,6 +22,7 @@ fn convert_doc(doc: &ma::Document, out_name: &str) -> Converted {
     let mut meshes = mesh::build_meshes(&built.graph, &mut warnings);
     let materials = shading::assign_materials(&built.graph, &mut meshes, &mut warnings);
     let skeletons = skin::build_skeletons(&built.graph, &hierarchy, &meshes, &mut warnings);
+    skin::bind_skins(&built.graph, &skeletons, &mut meshes, &mut warnings);
     let text = usd::to_usda(&usd::scene_layer(
         &hierarchy, &meshes, &materials, &skeletons,
     ));
@@ -30,6 +32,7 @@ fn convert_doc(doc: &ma::Document, out_name: &str) -> Converted {
     Converted {
         graph: built.graph,
         skeletons,
+        meshes,
         warnings,
         text,
     }
@@ -181,4 +184,77 @@ fn bind_pose_without_a_skin_cluster() {
     assert_eq!(skeleton.skel_root, c.graph.find("rig").ok());
     assert!(c.text.contains("def SkelRoot \"rig\""), "{}", c.text);
     assert!(c.text.contains("defaultPrim = \"rig\""), "{}", c.text);
+}
+
+#[test]
+fn skin_weights_sum_to_one_per_point() {
+    let c = convert_fixture("two_joints_skin.ma");
+    let body = c.meshes.iter().find(|m| m.name == "bodyShape").unwrap();
+    let skin = body.skin.as_ref().expect("skin");
+    assert_eq!(skin.skeleton, c.graph.find("joint1").unwrap());
+    assert_eq!(skin.element_size, 2);
+    assert_eq!(skin.joint_indices.len(), body.points.len() * 2);
+    for (p, weights) in skin.joint_weights.chunks(2).enumerate() {
+        let sum: f64 = weights.iter().sum();
+        assert!((sum - 1.0).abs() < 1e-12, "point {p}: {weights:?}");
+    }
+    // x = 0 on joint1, x = 2 half and half, x = 4 on joint2 (heaviest first).
+    assert_eq!(skin.joint_indices, [0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0]);
+    assert_eq!(
+        skin.joint_weights,
+        [1.0, 0.0, 0.5, 0.5, 1.0, 0.0, 1.0, 0.0, 0.5, 0.5, 1.0, 0.0]
+    );
+    assert_eq!(skin.geom_bind, DMat4::IDENTITY);
+}
+
+#[test]
+fn skinned_mesh_is_bound_to_its_skeleton() {
+    let c = convert_fixture("two_joints_skin.ma");
+    for expected in [
+        "prepend apiSchemas = [\"SkelBindingAPI\", \"MaterialBindingAPI\"]",
+        "rel skel:skeleton = </character/joint1>",
+        "int[] primvars:skel:jointIndices = [0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0] (\n                elementSize = 2\n                interpolation = \"vertex\"\n            )",
+        "float[] primvars:skel:jointWeights = [1, 0, 0.5, 0.5, 1, 0, 1, 0, 0.5, 0.5, 1, 0] (",
+        "matrix4d primvars:skel:geomBindTransform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )",
+    ] {
+        assert!(c.text.contains(expected), "missing {expected}:\n{}", c.text);
+    }
+}
+
+#[test]
+fn other_influences_and_missing_weights_are_warnings() {
+    // Influence 1 is a plain transform: points 0 and 1 keep joint1's weight,
+    // normalized to 1. Point 2 has no weights.
+    let c = convert_text(
+        "createNode transform -n \"rig\";\n\
+         createNode joint -n \"joint1\" -p \"rig\";\n\
+         createNode transform -n \"helper\" -p \"rig\";\n\
+         createNode transform -n \"tri\" -p \"rig\";\n\
+         createNode mesh -n \"triShape\" -p \"tri\";\n\
+         createNode mesh -n \"triShapeOrig\" -p \"tri\";\n\
+         \tsetAttr \".io\" yes;\n\
+         \tsetAttr -s 3 \".vt[0:2]\"  0 0 0 1 0 0 0 0 -1;\n\
+         \tsetAttr -s 3 \".ed[0:2]\"  0 1 0 1 2 0 2 0 0;\n\
+         \tsetAttr \".fc[0]\" -type \"polyFaces\" f 3 0 1 2;\n\
+         createNode skinCluster -n \"skinCluster1\";\n\
+         \tsetAttr \".wl[0:1].w\"\n\t\t2 0 0.5 1 0.5\n\t\t2 0 0.25 1 0.75;\n\
+         \tsetAttr \".gm\" -type \"matrix\" 1 0 0 0 0 1 0 0 0 0 1 0 0 0 5 1;\n\
+         connectAttr \"skinCluster1.og[0]\" \"triShape.i\";\n\
+         connectAttr \"triShapeOrig.w\" \"skinCluster1.ip[0].ig\";\n\
+         connectAttr \"joint1.wm\" \"skinCluster1.ma[0]\";\n\
+         connectAttr \"helper.wm\" \"skinCluster1.ma[1]\";\n",
+        "skin_warnings.usda",
+    );
+    assert_eq!(
+        c.warnings,
+        [
+            "|rig|tri|triShape: influences helper of skinCluster1 are not joints of the skeleton joint1; their weights are dropped",
+            "|rig|tri|triShape: 1 of 3 vertices have no weights in skinCluster1; they follow the root joint",
+        ]
+    );
+    let skin = c.meshes[0].skin.as_ref().unwrap();
+    assert_eq!(skin.element_size, 1);
+    assert_eq!(skin.joint_indices, [0, 0, 0]);
+    assert_eq!(skin.joint_weights, [1.0, 1.0, 1.0]);
+    assert_matrix(skin.geom_bind, t(0.0, 0.0, 5.0), "geomMatrix");
 }

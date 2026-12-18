@@ -52,12 +52,13 @@ createNode mesh -n "bodyShapeOrig" -p "body";
 		mu 0 4 1 2 5 4;
 createNode skinCluster -n "skinCluster1";
 	setAttr -s 6 ".wl";
-	setAttr ".wl[0].w[0]"  1;
-	setAttr ".wl[1].w[0:1]"  0.5 0.5;
-	setAttr ".wl[2].w[1]"  1;
-	setAttr ".wl[3].w[0]"  1;
-	setAttr ".wl[4].w[0:1]"  0.5 0.5;
-	setAttr ".wl[5].w[1]"  1;
+	setAttr ".wl[0:5].w"
+		1 0 1
+		2 0 0.5 1 0.5
+		1 1 1
+		1 0 1
+		2 0 0.5 1 0.5
+		1 1 1;
 	setAttr -s 2 ".pm";
 	setAttr ".pm[0]" -type "matrix" 1 0 0 0 0 1 0 0 0 0 1 0 0 -1 0 1;
 	setAttr ".pm[1]" -type "matrix" 0 -1 0 0 1 0 0 0 0 0 1 0 -1 2 0 1;
