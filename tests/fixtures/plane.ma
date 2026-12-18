@@ -2,6 +2,7 @@
 //Name: plane.ma
 //Codeset: 65001
 // Hand-written fixture for msc tests (docs/testing.md).
+// The default "top" camera is placed as Maya saves it with Y up (ADR 0017).
 // A 2x2 plane on the XZ plane facing +Y, 2 units wide, without construction history:
 // 9 vertices, 12 soft edges, 4 quads, 9 UVs in "map1".
 requires maya "2026";
@@ -9,6 +10,12 @@ currentUnit -l centimeter -a degree -t film;
 fileInfo "application" "maya";
 fileInfo "product" "Maya 2026";
 fileInfo "version" "2026";
+createNode transform -s -n "top";
+	setAttr ".v" no;
+	setAttr ".t" -type "double3" 0 1000.1 0 ;
+	setAttr ".r" -type "double3" -90 0 0 ;
+createNode camera -s -n "topShape" -p "top";
+	setAttr ".o" yes;
 createNode transform -n "pPlane1";
 createNode mesh -n "pPlaneShape1" -p "pPlane1";
 	setAttr -k off ".v";

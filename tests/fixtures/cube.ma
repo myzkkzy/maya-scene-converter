@@ -2,6 +2,7 @@
 //Name: cube.ma
 //Codeset: 65001
 // Hand-written fixture for msc tests (docs/testing.md).
+// The default "top" camera is placed as Maya saves it with Y up (ADR 0017).
 // One 1x1x1 polygon cube without construction history:
 // 8 vertices, 12 hard edges, 6 quads, 14 UVs in "map1", assigned to initialShadingGroup.
 requires maya "2026";
@@ -9,6 +10,12 @@ currentUnit -l centimeter -a degree -t film;
 fileInfo "application" "maya";
 fileInfo "product" "Maya 2026";
 fileInfo "version" "2026";
+createNode transform -s -n "top";
+	setAttr ".v" no;
+	setAttr ".t" -type "double3" 0 1000.1 0 ;
+	setAttr ".r" -type "double3" -90 0 0 ;
+createNode camera -s -n "topShape" -p "top";
+	setAttr ".o" yes;
 createNode transform -n "pCube1";
 createNode mesh -n "pCube1Shape" -p "pCube1";
 	setAttr -k off ".v";

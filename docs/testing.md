@@ -28,6 +28,7 @@ Maya・Python・OpenUSD を使わずに確かめる（[ADR 0009](adr/0009-no-pyt
 ### fixture の書き方
 - 1 行目は `//Maya ASCII <版> scene`、`//Name: <ファイル名>`、`//Codeset: 65001`（UTF-8）とし、手書きであることをコメントに書く
 - `requires maya "<版>";` と `currentUnit` を書き、最後の行は `// End of <ファイル名>` にする
+- メッシュのある fixture には、Y-up の標準カメラ `top`（transform と camera）を最初に置く（無いと upAxis の警告が出る。ADR 0017）
 - 改行は LF（`.gitattributes`）。実データから中身を写さない（ADR 0008）
 - これらは `tests/fixtures.rs` が確かめる
 
