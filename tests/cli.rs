@@ -1,5 +1,8 @@
 //! Runs the built `msc` executable as a user would.
 
+mod common;
+
+use std::path::PathBuf;
 use std::process::{Command, Output};
 
 fn msc(args: &[&str]) -> Output {
@@ -70,9 +73,158 @@ fn unsupported_extension_fails_with_exit_code_1() {
 }
 
 #[test]
-fn conversion_reports_not_implemented_yet() {
-    // Until issue #12, a valid input still fails clearly instead of writing nothing.
+fn folder_input_is_not_implemented_yet() {
+    // Folder input arrives with issue #25.
     let o = msc(&["src"]);
     assert_eq!(o.status.code(), Some(1));
     assert!(stderr(&o).contains("not implemented"), "{}", stderr(&o));
+}
+
+/// A fresh folder under `out/cli/` for one test.
+fn work_dir(name: &str) -> PathBuf {
+    let dir = common::out_dir().join("cli").join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn converts_the_cube_to_the_given_file() {
+    let dir = work_dir("to_file");
+    let output = dir.join("cube.usda");
+    let cube = common::fixture("cube.ma");
+    let o = msc(&[cube.to_str().unwrap(), "-o", output.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+    assert_eq!(stdout(&o).trim(), output.display().to_string());
+    assert!(stderr(&o).is_empty(), "{}", stderr(&o));
+    let text = std::fs::read_to_string(&output).unwrap();
+    assert!(text.starts_with("#usda 1.0\n"), "{text}");
+    for expected in [
+        "metersPerUnit = 0.01",
+        r#"upAxis = "Y""#,
+        r#"def Xform "pCube1""#,
+        r#"def Mesh "pCube1Shape""#,
+    ] {
+        assert!(text.contains(expected), "missing {expected}:\n{text}");
+    }
+}
+
+#[test]
+fn writes_next_to_the_input_by_default() {
+    let dir = work_dir("next_to_input");
+    let input = dir.join("Cube Scene.ma");
+    std::fs::copy(common::fixture("cube.ma"), &input).unwrap();
+    let o = msc(&[input.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+    assert!(dir.join("Cube Scene.usda").is_file());
+}
+
+#[test]
+fn missing_output_folders_are_created() {
+    let dir = work_dir("new_folders");
+    let output = dir.join("a").join("b").join("cube.usda");
+    let cube = common::fixture("cube.ma");
+    let o = msc(&[cube.to_str().unwrap(), "-o", output.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+    assert!(output.is_file());
+}
+
+#[test]
+fn output_folder_gets_the_input_name() {
+    let dir = work_dir("to_folder");
+    let cube = common::fixture("cube.ma");
+    let o = msc(&[cube.to_str().unwrap(), "-o", dir.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+    assert!(dir.join("cube.usda").is_file());
+}
+
+#[test]
+fn warnings_are_shown_and_still_succeed() {
+    // A scene without the default `top` camera gets an up-axis warning.
+    let dir = work_dir("warnings");
+    let input = dir.join("no_camera.ma");
+    std::fs::write(
+        &input,
+        "//Maya ASCII 2026 scene\nrequires maya \"2026\";\ncreateNode transform -n \"a\";\n",
+    )
+    .unwrap();
+    let o = msc(&[input.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+    let err = stderr(&o);
+    assert!(
+        err.contains("WARN") && err.contains(r#"no default "top" camera"#),
+        "{err}"
+    );
+    assert!(dir.join("no_camera.usda").is_file());
+}
+
+#[test]
+fn verbose_logs_progress() {
+    let dir = work_dir("verbose");
+    let cube = common::fixture("cube.ma");
+    let o = msc(&[cube.to_str().unwrap(), "-o", dir.to_str().unwrap(), "-v"]);
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+    let err = stderr(&o);
+    assert!(err.contains("1 meshes") && err.contains("wrote"), "{err}");
+}
+
+#[test]
+fn mb_input_is_not_implemented_yet() {
+    let dir = work_dir("mb");
+    let input = dir.join("scene.mb");
+    std::fs::write(&input, b"FOR4").unwrap();
+    let o = msc(&[input.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(
+        stderr(&o).contains(".mb input is not implemented yet"),
+        "{}",
+        stderr(&o)
+    );
+    assert!(!dir.join("scene.usda").exists());
+}
+
+#[test]
+fn usdz_output_is_not_implemented_yet() {
+    let o = msc(&[
+        common::fixture("cube.ma").to_str().unwrap(),
+        "--format",
+        "usdz",
+    ]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(
+        stderr(&o).contains(".usdz output is not implemented yet"),
+        "{}",
+        stderr(&o)
+    );
+}
+
+#[test]
+fn refuses_to_overwrite_the_input() {
+    let dir = work_dir("overwrite");
+    let input = dir.join("a.ma");
+    std::fs::copy(common::fixture("cube.ma"), &input).unwrap();
+    let o = msc(&[input.to_str().unwrap(), "-o", input.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(stderr(&o).contains("overwrite the input"), "{}", stderr(&o));
+    assert!(
+        std::fs::read_to_string(&input)
+            .unwrap()
+            .starts_with("//Maya ASCII")
+    );
+}
+
+#[test]
+fn parse_errors_fail_with_the_file_and_line() {
+    let dir = work_dir("parse_error");
+    let input = dir.join("broken.ma");
+    std::fs::write(
+        &input,
+        "//Maya ASCII 2026 scene\ncreateNode transform -n \"a\"\n",
+    )
+    .unwrap();
+    let o = msc(&[input.to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(1));
+    let err = stderr(&o);
+    assert!(err.contains("broken.ma") && err.contains("line"), "{err}");
+    assert!(!dir.join("broken.usda").exists());
 }

@@ -79,7 +79,7 @@ msc <入力.ma|.mb|フォルダ> [-o <出力先>] [--format usda|usdz] [--recurs
 ```
 | オプション | 意味 | issue |
 |---|---|---|
-| `-o` | 出力ファイルまたはフォルダ。省略時は入力と同じ場所 | [#12](https://github.com/myzkkzy/maya-scene-converter/issues/12) |
+| `-o` | 出力ファイル、または既にあるフォルダ（`<入力名>.usda` を書く）。省略時は入力と同じ場所で拡張子を変える。出力先のフォルダが無ければ作る。入力と同じファイルは拒む | [#12](https://github.com/myzkkzy/maya-scene-converter/issues/12) |
 | `--format` | `usda`（既定）か `usdz` | [#24](https://github.com/myzkkzy/maya-scene-converter/issues/24) |
 | `--recursive` | フォルダの中のサブフォルダも変換 | [#25](https://github.com/myzkkzy/maya-scene-converter/issues/25) |
 | `--frame-range` | 焼き込むフレーム範囲。省略時は再生範囲 | [#20](https://github.com/myzkkzy/maya-scene-converter/issues/20) |
@@ -88,6 +88,8 @@ msc <入力.ma|.mb|フォルダ> [-o <出力先>] [--format usda|usdz] [--recurs
 | `-v` | 詳しいログ | [#12](https://github.com/myzkkzy/maya-scene-converter/issues/12) |
 
 - 終了コード：成功（警告ありも含む）0、失敗 1（一括変換で 1 つでも失敗があれば 1）、引数の誤り 2（clap の既定）
+- 標準出力には書き出したファイルのパス、標準エラーには警告（`WARN`）・ログ（`-v` 以上）・エラーを出す
+- まだ対応していない入力・出力（.mb は M5、フォルダは #25、usdz は #24）は、「not implemented yet」のエラー（終了コード 1）で知らせる
 - ヘルプ・ログ・エラーメッセージは英語（コード内の文字列と同じ扱い）
 - 対応していないノード（NURBS・デフォーマー・コンストレイントなど）は警告して飛ばし、変換は続ける
 

@@ -16,12 +16,19 @@ pub use error::{Error, Result};
 pub use options::{ConvertOptions, FrameRange, InputKind, OutputFormat};
 pub use report::Report;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-/// Converts the scene (or the folder of scenes) at `input` to USD.
+/// Converts the scene at `input` to USD and writes it (docs/architecture.md).
 ///
-/// So far a `.ma` input is parsed (so parse errors are reported), but nothing
-/// is written yet: the conversion arrives with milestone M1 (issue #12).
+/// The output goes to [`ConvertOptions::output`]: a file path, or a folder
+/// to write `<input name>.usda` into. Without it, the output is written next
+/// to the input with the extension replaced. Missing folders of the output
+/// path are created. Warnings (things skipped or
+/// approximated) are returned in the [`Report`]; they do not fail the
+/// conversion.
+///
+/// Not yet supported, and reported as errors: `.mb` input (milestone M5),
+/// folder input (#25) and `.usdz` output (#24).
 pub fn convert(input: &Path, options: &ConvertOptions) -> Result<Report> {
     let kind = InputKind::detect(input)?;
     log::debug!(
@@ -29,40 +36,119 @@ pub fn convert(input: &Path, options: &ConvertOptions) -> Result<Report> {
         input.display()
     );
     match kind {
-        InputKind::MayaAscii => {
-            let doc = ma::read(input).map_err(|e| e.in_file(input))?;
-            log::info!(
-                "{}: {} commands, encoding {}",
-                input.display(),
-                doc.statements.len(),
-                doc.header.encoding
-            );
-            let built = scene::from_ma(&doc);
-            log::info!(
-                "{}: {} nodes, {} connections",
-                input.display(),
-                built.graph.len(),
-                built.graph.connections().len()
-            );
-            let mut warnings = built.warnings.clone();
-            let hierarchy = build::dag::build_hierarchy(&built.graph, &mut warnings);
-            let meshes = build::mesh::build_meshes(&built.graph, &mut warnings);
-            let units = build::units::scene_units(&built.graph, &mut warnings);
-            log::info!(
-                "{}: {} transforms, {} meshes, {} m per unit, {} fps, {:?} up",
-                input.display(),
-                hierarchy.iter().count(),
-                meshes.len(),
-                units.meters_per_unit,
-                units.frames_per_second,
-                units.up_axis
-            );
-            for warning in doc.warnings.iter().chain(&warnings) {
-                log::warn!("{}: {warning}", input.display());
-            }
-            Err(Error::NotImplemented("conversion"))
+        InputKind::MayaAscii => {}
+        InputKind::MayaBinary => return Err(Error::NotImplemented(".mb input")),
+        InputKind::Directory => return Err(Error::NotImplemented("folder input")),
+    }
+    if options.format == OutputFormat::Usdz {
+        return Err(Error::NotImplemented(".usdz output"));
+    }
+    let output = output_path(input, options);
+    if same_file(input, &output) {
+        return Err(Error::OutputIsInput(output));
+    }
+
+    let doc = ma::read(input).map_err(|e| e.in_file(input))?;
+    log::info!(
+        "{}: {} commands, encoding {}",
+        input.display(),
+        doc.statements.len(),
+        doc.header.encoding
+    );
+    let built = scene::from_ma(&doc);
+    log::info!(
+        "{}: {} nodes, {} connections",
+        input.display(),
+        built.graph.len(),
+        built.graph.connections().len()
+    );
+    let mut warnings = doc.warnings.clone();
+    warnings.extend(built.warnings.iter().cloned());
+    let units = build::units::scene_units(&built.graph, &mut warnings);
+    let hierarchy = build::dag::build_hierarchy(&built.graph, &mut warnings);
+    let meshes = build::mesh::build_meshes(&built.graph, &mut warnings);
+    log::info!(
+        "{}: {} transforms, {} meshes, {} m per unit, {} fps, {:?} up",
+        input.display(),
+        hierarchy.iter().count(),
+        meshes.len(),
+        units.meters_per_unit,
+        units.frames_per_second,
+        units.up_axis
+    );
+
+    let mut layer = usd::scene_layer(&hierarchy, &meshes);
+    usd::set_units(&mut layer, &units);
+    if let Some(parent) = output.parent().filter(|p| !p.as_os_str().is_empty()) {
+        std::fs::create_dir_all(parent).map_err(|source| Error::Write {
+            path: parent.to_path_buf(),
+            source,
+        })?;
+    }
+    usd::write_file(&output, &layer)?;
+    log::info!("wrote {}", output.display());
+
+    Ok(Report {
+        outputs: vec![output],
+        warnings: warnings
+            .into_iter()
+            .map(|w| format!("{}: {w}", input.display()))
+            .collect(),
+    })
+}
+
+/// Where the output of `input` goes: `-o` as given, `<-o folder>/<name>.usda`
+/// when `-o` is an existing folder, or next to the input.
+fn output_path(input: &Path, options: &ConvertOptions) -> PathBuf {
+    let ext = options.format.extension();
+    match &options.output {
+        Some(dir) if dir.is_dir() => {
+            let name = input.file_name().map(PathBuf::from).unwrap_or_default();
+            dir.join(name).with_extension(ext)
         }
-        InputKind::MayaBinary => Err(Error::NotImplemented(".mb input")),
-        InputKind::Directory => Err(Error::NotImplemented("folder input")),
+        Some(path) => path.clone(),
+        None => input.with_extension(ext),
+    }
+}
+
+/// Whether `a` and `b` name the same existing file.
+fn same_file(a: &Path, b: &Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn output_next_to_the_input_by_default() {
+        let options = ConvertOptions::default();
+        assert_eq!(
+            output_path(Path::new("scenes/a.b.ma"), &options),
+            PathBuf::from("scenes/a.b.usda")
+        );
+    }
+
+    #[test]
+    fn output_option_is_a_file_or_an_existing_folder() {
+        let file = ConvertOptions {
+            output: Some(PathBuf::from("out/x.usda")),
+            ..ConvertOptions::default()
+        };
+        assert_eq!(
+            output_path(Path::new("a.ma"), &file),
+            PathBuf::from("out/x.usda")
+        );
+        let folder = ConvertOptions {
+            output: Some(PathBuf::from("src")),
+            ..ConvertOptions::default()
+        };
+        assert_eq!(
+            output_path(Path::new("scenes/a.ma"), &folder),
+            PathBuf::from("src/a.usda")
+        );
     }
 }

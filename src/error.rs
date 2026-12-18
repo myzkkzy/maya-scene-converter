@@ -35,6 +35,9 @@ pub enum Error {
     #[error("{path}: {error}")]
     InFile { path: PathBuf, error: Box<Error> },
 
+    #[error("the output would overwrite the input: {0}")]
+    OutputIsInput(PathBuf),
+
     #[error("{0} is not implemented yet")]
     NotImplemented(&'static str),
 }
