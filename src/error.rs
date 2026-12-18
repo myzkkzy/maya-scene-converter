@@ -30,6 +30,10 @@ pub enum Error {
     #[error("line {line}: {message}")]
     Parse { line: u32, message: String },
 
+    /// A binary scene could not be parsed. `offset` is in bytes from the start.
+    #[error("offset {offset:#x}: {message}")]
+    Binary { offset: u64, message: String },
+
     /// A parse error annotated with the file it came from. The inner error is
     /// part of the message (not a `source`), so it is printed once.
     #[error("{path}: {error}")]
@@ -46,7 +50,7 @@ impl Error {
     /// Adds the file path to a parse error.
     pub fn in_file(self, path: impl Into<PathBuf>) -> Self {
         match self {
-            Self::Parse { .. } => Self::InFile {
+            Self::Parse { .. } | Self::Binary { .. } => Self::InFile {
                 path: path.into(),
                 error: Box::new(self),
             },

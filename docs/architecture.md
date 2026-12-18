@@ -27,7 +27,8 @@ src/
     command.rs       コマンドの型（Command・SetAttr）。値の型は scene/attr.rs
     parser.rs        createNode / setAttr / connectAttr / parent / file などをコマンドの型へ。Node グラフへの組み立ては scene/from_ma.rs
   mb/
-    iff.rs           IFF チャンク（FOR4/FOR8、LIS4/LIS8、CAT4/CAT8）
+    iff.rs           IFF チャンク（FOR4/FOR8、LIS4/LIS8、CAT4/CAT8）の木（#21）
+    header.rs        HEAD フォーム：Maya のバージョン・単位・fileInfo・requires（#21）
     reader.rs        チャンク → Node グラフ
   build/
     dag.rs           transform 階層・ローカル行列（t, r, ro, s, sh, rp, rpt, sp, spt, ra、joint の jo・is）・ワールド行列
@@ -141,6 +142,20 @@ skinCluster で変形するメッシュに、UsdSkel の `SkelBindingAPI` を付
 - 焼き込むもの：transform・joint の translate・rotate・scale につながったカーブ。ほかの属性（visibility など）や、transform 以外のノードを動かすカーブは警告して書かない
 - フレーム：`--frame-range` の範囲。指定が無ければ再生範囲（`sceneConfigurationScriptNode` に保存された `playbackOptions` の `-min` / `-max`）、それも無ければそれらのカーブのキーの範囲。開始から 1 フレームごとに焼き込み、`startTimeCode` / `endTimeCode` も書く。再生範囲が読めなければ警告してキーの範囲を使う。カーブが 1 本も無ければ何も書かない
 - 値が変わらないもの（行列、SkelAnimation の translations・rotations・scales）は時間サンプルにせず、1 つの値で書く
+
+### .mb の IFF チャンク
+.mb は、フォームタイプが `Maya` のグループチャンク 1 つでできている。ビッグエンディアン。
+
+| 幅 | グループのタグ | チャンクの見出し | 境界合わせ |
+|---|---|---|---|
+| 4 | `FOR4` `LIS4` `CAT4` | タグ 4 バイト、サイズ 4 バイト | 4 バイト |
+| 8（Maya 2014 以降） | `FOR8` `LIS8` `CAT8` | タグ 4 バイト、未使用 4 バイト、サイズ 8 バイト | 8 バイト |
+
+- グループのデータは、フォームタイプ 4 バイトと子のチャンク。グループの後に詰め物は無い
+- データのチャンクは、データの先頭から数えて境界合わせの倍数まで詰め物が入る（最後のチャンクは無くてもよい）
+- グループからはみ出すチャンクがあれば、警告してそのグループの残りを飛ばし、次へ進む。ファイルが途中で切れていれば、警告して読めるところまで読む
+- 最初のフォーム `HEAD`：`VERS`（バージョン）・`CHNG`（保存日時）・`LUNI` / `AUNI` / `TUNI`（`currentUnit` の単位）・`FINF`（fileInfo）・`PLUG`（requires）。文字列は NUL で終わる
+- 公開サンプルでは 8 バイト幅だけを確かめた。4 バイト幅は組み立てたバイト列のテストだけ
 
 ## CLI
 ```

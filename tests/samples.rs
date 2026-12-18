@@ -99,3 +99,57 @@ fn print_summary(samples: &Path, results: &[(&Path, Outcome)]) {
         results.len()
     );
 }
+
+/// Reads the chunk tree of every `.mb` in `MSC_SAMPLES_DIR` (#21): a scene
+/// fails when it cannot be read or when chunks had to be skipped.
+#[test]
+#[ignore = "needs local scenes: set MSC_SAMPLES_DIR (docs/testing.md)"]
+fn scan_all_mb_samples() {
+    let Some(samples) = common::samples_dir() else {
+        eprintln!(
+            "skipped: {} is not set (docs/testing.md)",
+            common::SAMPLES_ENV
+        );
+        return;
+    };
+    let scenes: Vec<_> = common::find_scenes(&samples)
+        .unwrap()
+        .into_iter()
+        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("mb")))
+        .collect();
+    let mut failed = 0;
+    for scene in &scenes {
+        let name = scene.strip_prefix(&samples).unwrap_or(scene).display();
+        match msc::mb::read(scene) {
+            Ok(doc) => {
+                let mut chunks = 0;
+                doc.iff.root.walk(&mut |_, _| chunks += 1);
+                let h = &doc.header;
+                let unit = |u: &Option<String>| u.clone().unwrap_or_else(|| "?".into());
+                let status = if doc.warnings.is_empty() {
+                    "ok      "
+                } else {
+                    failed += 1;
+                    "SKIPPED "
+                };
+                println!(
+                    "{status} {name}: {:?}, {chunks} chunks, Maya {}, {} / {} / {}",
+                    doc.iff.width,
+                    unit(&h.maya_version),
+                    unit(&h.linear_unit),
+                    unit(&h.angle_unit),
+                    unit(&h.time_unit),
+                );
+                for warning in &doc.warnings {
+                    println!("           {warning}");
+                }
+            }
+            Err(err) => {
+                failed += 1;
+                println!("FAILED   {name}: {err}");
+            }
+        }
+    }
+    println!("{} .mb scenes: {failed} not read to the end", scenes.len());
+    assert_eq!(failed, 0, "{failed} of {} .mb scenes", scenes.len());
+}
