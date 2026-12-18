@@ -123,6 +123,42 @@ pub struct Material {
     /// The surface shader's name (`lambert2`), or the shadingEngine's when
     /// it has no shader.
     pub name: String,
+    /// The shader as UsdPreviewSurface inputs (#14).
+    pub surface: Surface,
+}
+
+/// UsdPreviewSurface inputs. Colors are linear RGB.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Surface {
+    pub diffuse_color: [f64; 3],
+    pub emissive_color: [f64; 3],
+    /// `true`: `specular_color` sets the highlight (Maya's lambert, blinn,
+    /// phong). `false`: `metallic` and `ior` do (standardSurface).
+    pub use_specular_workflow: bool,
+    pub specular_color: [f64; 3],
+    pub metallic: f64,
+    pub roughness: f64,
+    pub ior: f64,
+    pub clearcoat: f64,
+    pub opacity: f64,
+}
+
+impl Default for Surface {
+    /// The grey used for shaders that cannot be converted: Maya's default
+    /// lambert color (0.5) with its diffuse weight (0.8), no highlight.
+    fn default() -> Self {
+        Self {
+            diffuse_color: [0.4; 3],
+            emissive_color: [0.0; 3],
+            use_specular_workflow: true,
+            specular_color: [0.0; 3],
+            metallic: 0.0,
+            roughness: 0.5,
+            ior: 1.5,
+            clearcoat: 0.0,
+            opacity: 1.0,
+        }
+    }
 }
 
 /// One UV set, indexed per face-vertex.

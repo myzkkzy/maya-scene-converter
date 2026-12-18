@@ -33,7 +33,7 @@ src/
     dag.rs           transform 階層・ローカル行列（t, r, ro, s, sh, rp, rpt, sp, spt, ra、joint の jo・is）・ワールド行列
     mesh.rs          頂点・面・UV・法線（ハード・ソフトエッジから計算）。デフォーマーの付いたメッシュは Orig の形を使う
     triangulate.rs   穴のある面の三角形分割
-    shading.rs       shadingEngine とオブジェクト全体・面ごとの割り当て（今後シェーダー・file ノード）
+    shading.rs       shadingEngine とオブジェクト全体・面ごとの割り当て、シェーダー → UsdPreviewSurface の値（今後 file ノード）
     skin.rs          joint 階層・skinCluster
     anim.rs          animCurve の評価と焼き込み
     units.rs         currentUnit（長さ・時間）・upAxis（top カメラの位置から。ADR 0017）
@@ -60,7 +60,7 @@ tests/
 | 法線 | `normals`（faceVarying）。ハード・ソフトエッジから計算する（ロックされた法線は未対応で警告） |
 | shadingEngine（オブジェクト全体） | Mesh の `material:binding`。マテリアルは `Looks` スコープの `Material`（ADR 0018） |
 | shadingEngine（面ごと：`instObjGroups[i].objectGroups[k]` と `.gcl` のコンポーネント） | `GeomSubset`（familyName=materialBind）＋ `material:binding` |
-| lambert / blinn / phong / standardSurface / aiStandardSurface | `Material` ＋ `UsdPreviewSurface` |
+| lambert / blinn / phong / standardSurface / aiStandardSurface | `Material` ＋ `UsdPreviewSurface`（下の表。そのほかのシェーダーは灰色にして警告） |
 | file ＋ place2dTexture | `UsdUVTexture` ＋ `UsdPrimvarReader_float2`（＋ `UsdTransform2d`） |
 | joint 階層 | `SkelRoot` ＞ `Skeleton`（joints / bindTransforms / restTransforms） |
 | skinCluster | `primvars:skel:jointIndices` / `jointWeights`、`skel:geomBindTransform` |
@@ -70,7 +70,29 @@ tests/
 | currentUnit time | `timeCodesPerSecond` と `framesPerSecond`（film → 24、ntsc → 30、`29.97df` → 29.97 など） |
 | upAxis | `upAxis`（シーンに保存されないため、`top` カメラの位置から決める。ADR 0017） |
 
-シェーダーの属性ごとの対応は [#14](https://github.com/myzkkzy/maya-scene-converter/issues/14) で追記する。
+### シェーダー → UsdPreviewSurface
+
+各 `Material` に `Shader "PreviewSurface"`（`info:id = "UsdPreviewSurface"`）を 1 つ置き、`outputs:surface` をつなぐ。値は Maya の属性の値（つながっていない値）。テクスチャ（file ノード）と法線（bump2d）は [#15](https://github.com/myzkkzy/maya-scene-converter/issues/15) で入れる。
+
+| UsdPreviewSurface | lambert | blinn | phong | standardSurface / aiStandardSurface |
+|---|---|---|---|---|
+| `diffuseColor` | `color` × `diffuse` | lambert と同じ | lambert と同じ | `baseColor` × `base` |
+| `emissiveColor` | `incandescence` | lambert と同じ | lambert と同じ | `emissionColor` × `emission` |
+| `opacity` | 1 − `transparency` の平均 | lambert と同じ | lambert と同じ | `opacity` の平均 |
+| `useSpecularWorkflow` | 1 | 1 | 1 | 0 |
+| `specularColor` | 黒（ハイライトなし） | `specularColor` | `specularColor` | 黒（使わない） |
+| `roughness` | 0.5（ハイライトが無いので効かない） | `eccentricity` | (2 / (`cosinePower` + 2))^(1/4) | `specularRoughness` |
+| `metallic` | 0 | 0 | 0 | `metalness` |
+| `ior` | 1.5 | 1.5 | 1.5 | `specularIOR` |
+| `clearcoat` | 0 | 0 | 0 | `coat` |
+
+- 色は Maya の属性の値をそのまま書く（Maya のカラーマネジメントのレンダリング空間＝リニア）
+- 既定値は Maya のノードリファレンスに従う（lambert の `color` 0.5・`diffuse` 0.8、blinn の `eccentricity` 0.3、phong の `cosinePower` 20、`specularColor` 0.5、standardSurface の `base` 1.0・`baseColor` 0.8、aiStandardSurface の `base` 0.8・`baseColor` 1.0）
+- 属性は短い名前（`.c`、`.bc`）と長い名前（`.color`、`.baseColor`）の両方を読む。aiStandardSurface は Arnold の名前（`.base_color`）も読む（.ma での書き方を Maya で確かめていないため）
+- shadingEngine に `surfaceShader` が無い `initialShadingGroup` は、既定値の lambert（Maya の `lambert1`）にする
+- 上の表に無いシェーダー（surfaceShader・ramp・phongE・layeredShader など）と、シェーダーの無い shadingEngine は、灰色（lambert の既定値と同じ `diffuseColor` 0.4、ハイライトなし）にして警告する
+- 読み込む側によって `opacity` の扱いが違う。Blender は 1 未満の一定の `opacity` を Transmission（1 − opacity）として読む
+
 
 ## CLI
 ```

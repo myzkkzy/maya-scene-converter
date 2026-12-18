@@ -18,7 +18,9 @@ use glam::DVec3;
 use super::layer::{Attribute, Layer, Metadata, Prim, Relationship, Value};
 use super::name::NameRegistry;
 use crate::scene::graph::NodeId;
-use crate::scene::model::{Hierarchy, Material, MaterialBinding, Mesh, Transform, Units, usd_rows};
+use crate::scene::model::{
+    Hierarchy, Material, MaterialBinding, Mesh, Surface, Transform, Units, usd_rows,
+};
 
 /// Name of the scope that holds the materials.
 const LOOKS: &str = "Looks";
@@ -61,7 +63,9 @@ pub fn scene_layer(hierarchy: &Hierarchy, meshes: &[Mesh], materials: &[Material
         ctx.material_paths
             .insert(m.engine, format!("{looks_path}/{name}"));
         ctx.material_names.insert(m.engine, name.clone());
-        looks.children.push(Prim::new("Material", name));
+        looks
+            .children
+            .push(material_prim(name, &looks_path, &m.surface));
     }
 
     let mut root_prims: Vec<Prim> = roots
@@ -155,6 +159,56 @@ fn transform_prim(t: &Transform, name: String, ctx: &Context, reserve: Option<&s
     }
     prim.children = children;
     prim
+}
+
+/// Name of the UsdPreviewSurface shader prim inside each material.
+const PREVIEW_SURFACE: &str = "PreviewSurface";
+
+/// A `Material` named `name` in the scope at `looks_path`, with one
+/// UsdPreviewSurface shader.
+fn material_prim(name: String, looks_path: &str, surface: &Surface) -> Prim {
+    let shader_path = format!("{looks_path}/{name}/{PREVIEW_SURFACE}");
+    let color = |c: [f64; 3]| Value::Float3(c.map(|v| v as f32));
+    let float = |v: f64| Value::Float(v as f32);
+    let input = |name: &str, type_name: &str, value: Value| {
+        Attribute::new(format!("inputs:{name}"), type_name, value)
+    };
+    let shader = Prim::new("Shader", PREVIEW_SURFACE)
+        .with_attribute(
+            Attribute::new("info:id", "token", Value::Token("UsdPreviewSurface".into())).uniform(),
+        )
+        .with_attribute(input("clearcoat", "float", float(surface.clearcoat)))
+        .with_attribute(input(
+            "diffuseColor",
+            "color3f",
+            color(surface.diffuse_color),
+        ))
+        .with_attribute(input(
+            "emissiveColor",
+            "color3f",
+            color(surface.emissive_color),
+        ))
+        .with_attribute(input("ior", "float", float(surface.ior)))
+        .with_attribute(input("metallic", "float", float(surface.metallic)))
+        .with_attribute(input("opacity", "float", float(surface.opacity)))
+        .with_attribute(input("roughness", "float", float(surface.roughness)))
+        .with_attribute(input(
+            "specularColor",
+            "color3f",
+            color(surface.specular_color),
+        ))
+        .with_attribute(input(
+            "useSpecularWorkflow",
+            "int",
+            Value::Int(i64::from(surface.use_specular_workflow)),
+        ))
+        .with_attribute(Attribute::declare("outputs:surface", "token"));
+    Prim::new("Material", name)
+        .with_attribute(
+            Attribute::declare("outputs:surface", "token")
+                .with_connection(format!("{shader_path}.outputs:surface")),
+        )
+        .with_child(shader)
 }
 
 /// Adds `MaterialBindingAPI` and `material:binding` to `prim`.
