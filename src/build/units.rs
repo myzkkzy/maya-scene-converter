@@ -7,7 +7,8 @@
 //!   Maya frame.
 //! - Up axis: Maya does not save it in the scene, but it places the default
 //!   `top` camera on the up axis (`0 1000.1 0` with Y up, `0 0 1000.1` with
-//!   Z up). The up axis is read from that camera's position.
+//!   Z up). The up axis is read from that camera's position. A scene
+//!   without that camera is taken as Y up, with a warning.
 
 use glam::DVec3;
 
@@ -37,7 +38,7 @@ pub fn scene_units(graph: &NodeGraph, warnings: &mut Vec<String>) -> Units {
     Units {
         meters_per_unit,
         frames_per_second,
-        up_axis: up_axis(graph),
+        up_axis: up_axis(graph, warnings),
     }
 }
 
@@ -83,16 +84,18 @@ pub fn frames_per_second(unit: &str) -> Option<f64> {
     })
 }
 
-/// Z when the default `top` camera sits on the Z axis, otherwise Y (also
-/// when the scene has no such camera).
-fn up_axis(graph: &NodeGraph) -> UpAxis {
-    let Ok(id) = graph.find("|top") else {
+/// Z when the default `top` camera sits on the Z axis, otherwise Y. A scene
+/// without that camera is taken as Y up (Maya's default), with a warning.
+fn up_axis(graph: &NodeGraph, warnings: &mut Vec<String>) -> UpAxis {
+    let node = graph
+        .find("|top")
+        .ok()
+        .map(|id| graph.node(id))
+        .filter(|node| node.node_type == "transform");
+    let Some(node) = node else {
+        warnings.push("no default \"top\" camera; assuming Y up".into());
         return UpAxis::Y;
     };
-    let node = graph.node(id);
-    if node.node_type != "transform" {
-        return UpAxis::Y;
-    }
     let t = vec3(node, "t", ["tx", "ty", "tz"], DVec3::ZERO);
     if t.z.abs() > t.y.abs() {
         UpAxis::Z
@@ -106,6 +109,9 @@ mod tests {
     use super::*;
     use crate::ma;
     use crate::scene;
+
+    /// The default `top` camera as Maya saves it with Y up.
+    const TOP_Y: &str = "createNode transform -s -n \"top\";\n\tsetAttr \".v\" no;\n\tsetAttr \".t\" -type \"double3\" 0 1000.1 0 ;\n\tsetAttr \".r\" -type \"double3\" -90 0 0 ;\ncreateNode camera -s -n \"topShape\" -p \"top\";\n";
 
     fn units(text: &str) -> (Units, Vec<String>) {
         let built = scene::from_ma(&ma::parse(text.as_bytes()).unwrap());
@@ -121,7 +127,7 @@ mod tests {
         assert_eq!(u.meters_per_unit, 0.01);
         assert_eq!(u.frames_per_second, 24.0);
         assert_eq!(u.up_axis, UpAxis::Y);
-        assert!(warnings.is_empty());
+        assert_eq!(warnings, vec!["no default \"top\" camera; assuming Y up"]);
     }
 
     #[test]
@@ -142,7 +148,7 @@ mod tests {
             ("yd", 0.9144),
             ("mile", 1609.344),
         ] {
-            let (u, warnings) = units(&format!("currentUnit -l {unit};\n"));
+            let (u, warnings) = units(&format!("currentUnit -l {unit};\n{TOP_Y}"));
             assert_eq!(u.meters_per_unit, expected, "{unit}");
             assert!(warnings.is_empty());
         }
@@ -167,7 +173,7 @@ mod tests {
             ("29.97df", 29.97),
             ("120fps", 120.0),
         ] {
-            let (u, warnings) = units(&format!("currentUnit -t {unit};\n"));
+            let (u, warnings) = units(&format!("currentUnit -t {unit};\n{TOP_Y}"));
             assert_eq!(u.frames_per_second, expected, "{unit}");
             assert!(warnings.is_empty());
         }
@@ -175,7 +181,7 @@ mod tests {
 
     #[test]
     fn unknown_units_fall_back_with_warnings() {
-        let (u, warnings) = units("currentUnit -l parsec -t fortnight;\n");
+        let (u, warnings) = units(&format!("currentUnit -l parsec -t fortnight;\n{TOP_Y}"));
         assert_eq!(u.meters_per_unit, 0.01);
         assert_eq!(u.frames_per_second, 24.0);
         assert_eq!(
@@ -192,14 +198,16 @@ mod tests {
     /// The default cameras as Maya saves them with Y up and with Z up.
     #[test]
     fn up_axis_from_the_top_camera() {
-        let y_up = "createNode transform -s -n \"top\";\n\tsetAttr \".v\" no;\n\tsetAttr \".t\" -type \"double3\" 0 1000.1 0 ;\n\tsetAttr \".r\" -type \"double3\" -90 0 0 ;\ncreateNode camera -s -n \"topShape\" -p \"top\";\n";
-        assert_eq!(units(y_up).0.up_axis, UpAxis::Y);
+        assert_eq!(units(TOP_Y), (Units::default(), vec![]));
 
         let z_up = "createNode transform -s -n \"top\";\n\tsetAttr \".v\" no;\n\tsetAttr \".t\" -type \"double3\" 0 0 1000.1 ;\ncreateNode camera -s -n \"topShape\" -p \"top\";\n";
-        assert_eq!(units(z_up).0.up_axis, UpAxis::Z);
+        let (u, warnings) = units(z_up);
+        assert_eq!((u.up_axis, warnings.len()), (UpAxis::Z, 0));
 
         // Only the root `top` counts, not a node of that name elsewhere.
         let nested = "createNode transform -n \"rig\";\ncreateNode transform -n \"top\" -p \"rig\";\n\tsetAttr \".t\" -type \"double3\" 0 0 5 ;\n";
-        assert_eq!(units(nested).0.up_axis, UpAxis::Y);
+        let (u, warnings) = units(nested);
+        assert_eq!(u.up_axis, UpAxis::Y);
+        assert_eq!(warnings, vec!["no default \"top\" camera; assuming Y up"]);
     }
 }

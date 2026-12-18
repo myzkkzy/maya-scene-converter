@@ -53,6 +53,8 @@ fn cube_scene_commands() {
     assert_eq!(
         nodes,
         vec![
+            ("transform", "top", None),
+            ("camera", "topShape", Some("top")),
             ("transform", "pCube1", None),
             ("mesh", "pCube1Shape", Some("pCube1")),
         ]
