@@ -576,10 +576,10 @@ fn indexed(node: &Node, path: &str, width: usize) -> Vec<Option<Vec<f64>>> {
 }
 
 /// Bakes the animation curves that drive transforms and joints, one sample
-/// per frame over `range` (every whole frame from its start), or over the
-/// keys of those curves when `range` is `None` (ADR 0005). Attributes other
-/// than translate, rotate and scale, and curves driving other nodes, are
-/// warnings.
+/// per every whole frame from the start of the range (ADR 0005). The range is
+/// `range`, else the scene's playback range ([`playback_range`]), else the
+/// keys of those curves. Attributes other than translate, rotate and scale,
+/// and curves driving other nodes, are warnings.
 pub fn bake_animation(
     graph: &NodeGraph,
     units: &Units,
@@ -624,6 +624,7 @@ pub fn bake_animation(
         return Animation::default();
     }
 
+    let range = range.or_else(|| playback_range(graph, warnings));
     let (start, end) = match range {
         Some(range) => (range.start, range.end),
         None => driven
@@ -667,9 +668,83 @@ pub fn bake_animation(
     Animation { frames, locals }
 }
 
+/// The node in which Maya saves the playback options.
+const SCENE_CONFIGURATION: &str = "sceneConfigurationScriptNode";
+
+/// The playback range saved with the scene: `-min` / `-max` of the
+/// `playbackOptions` command in `sceneConfigurationScriptNode`. `None` when
+/// there is none, with a warning if the node is there but has no range.
+pub fn playback_range(graph: &NodeGraph, warnings: &mut Vec<String>) -> Option<FrameRange> {
+    let (_, node) = graph
+        .nodes()
+        .find(|(_, n)| n.name == SCENE_CONFIGURATION && n.node_type == "script")?;
+    let script =
+        node.attrs
+            .iter()
+            .rev()
+            .find_map(|e| match (&e.data, e.path.segments.as_slice()) {
+                (AttrData::String(s), [seg])
+                    if matches!(seg.name.as_str(), "b" | "before") && seg.index.is_none() =>
+                {
+                    Some(s.as_str())
+                }
+                _ => None,
+            })?;
+    let range = parse_playback_options(script);
+    if range.is_none() {
+        warnings.push(format!(
+            "{SCENE_CONFIGURATION} has no readable playback range ({script:?}); the keys' range is used"
+        ));
+    }
+    range
+}
+
+/// `-min` / `-max` (or `-minTime` / `-maxTime`) of a `playbackOptions`
+/// command, e.g. `playbackOptions -min 1 -max 120 -ast 1 -aet 200`.
+fn parse_playback_options(script: &str) -> Option<FrameRange> {
+    let mut words = script
+        .split(|c: char| c.is_whitespace() || c == ';')
+        .filter(|w| !w.is_empty());
+    words.find(|w| *w == "playbackOptions")?;
+    let (mut min, mut max) = (None, None);
+    while let Some(word) = words.next() {
+        let slot = match word {
+            "-min" | "-minTime" => &mut min,
+            "-max" | "-maxTime" => &mut max,
+            "playbackOptions" => break,
+            _ => continue,
+        };
+        *slot = words.next().and_then(|v| v.parse::<f64>().ok());
+    }
+    let (start, end) = (min?, max?);
+    (start.is_finite() && end.is_finite() && start <= end).then_some(FrameRange { start, end })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn playback_options_are_parsed() {
+        let range = |start, end| Some(FrameRange { start, end });
+        assert_eq!(
+            parse_playback_options("playbackOptions -min 1 -max 120 -ast 1 -aet 200 "),
+            range(1.0, 120.0)
+        );
+        assert_eq!(
+            parse_playback_options("playbackOptions -minTime -10 -maxTime 24.5;"),
+            range(-10.0, 24.5)
+        );
+        for script in [
+            "",
+            "playbackOptions -ast 1 -aet 200",
+            "playbackOptions -min 10 -max 1",
+            "playbackOptions -min a -max 2",
+            "-min 1 -max 2",
+        ] {
+            assert_eq!(parse_playback_options(script), None, "{script:?}");
+        }
+    }
 
     #[test]
     fn bezier_x_is_solved() {

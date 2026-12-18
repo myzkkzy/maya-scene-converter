@@ -139,7 +139,7 @@ skinCluster で変形するメッシュに、UsdSkel の `SkelBindingAPI` を付
 - pre / post infinity：constant・linear・cycle・cycle with offset・oscillate
 - 時刻はフレーム、値はシーンの単位（角度は `currentUnit -a` の単位）。保存された接線は秒と内部単位とみなして直す
 - 焼き込むもの：transform・joint の translate・rotate・scale につながったカーブ。ほかの属性（visibility など）や、transform 以外のノードを動かすカーブは警告して書かない
-- フレーム：`--frame-range` の範囲、指定が無ければそれらのカーブのキーの範囲（playbackOptions は [#20](https://github.com/myzkkzy/maya-scene-converter/issues/20)）。`startTimeCode` / `endTimeCode` も書く
+- フレーム：`--frame-range` の範囲。指定が無ければ再生範囲（`sceneConfigurationScriptNode` に保存された `playbackOptions` の `-min` / `-max`）、それも無ければそれらのカーブのキーの範囲。開始から 1 フレームごとに焼き込み、`startTimeCode` / `endTimeCode` も書く。再生範囲が読めなければ警告してキーの範囲を使う。カーブが 1 本も無ければ何も書かない
 - 値が変わらないもの（行列、SkelAnimation の translations・rotations・scales）は時間サンプルにせず、1 つの値で書く
 
 ## CLI

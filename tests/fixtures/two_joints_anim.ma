@@ -14,6 +14,7 @@
 // - joint2 rotateZ 0 -> 90 degrees
 // - character translateX 0 -> 24 (1 per frame); translateY stays 0
 // - joint1 visibility (not baked: a warning)
+// Playback range 1 to 30 (sceneConfigurationScriptNode), wider than the keys
 requires maya "2026";
 currentUnit -l centimeter -a degree -t film;
 fileInfo "application" "maya";
@@ -94,6 +95,9 @@ select -ne :time1;
 	setAttr ".unw" 1;
 select -ne :initialShadingGroup;
 	setAttr ".ro" yes;
+createNode script -n "sceneConfigurationScriptNode";
+	setAttr ".b" -type "string" "playbackOptions -min 1 -max 30 -ast 1 -aet 40 ";
+	setAttr ".st" 6;
 connectAttr "joint1.s" "joint2.is";
 connectAttr "skinCluster1.og[0]" "bodyShape.i";
 connectAttr "bodyShapeOrig.w" "skinCluster1.ip[0].ig";
