@@ -20,6 +20,12 @@ pub enum Error {
         source: std::io::Error,
     },
 
+    #[error("cannot write {path}: {source}")]
+    Write {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+
     /// A scene file could not be parsed. `line` is 1-based.
     #[error("line {line}: {message}")]
     Parse { line: u32, message: String },
