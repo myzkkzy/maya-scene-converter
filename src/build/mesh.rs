@@ -37,7 +37,8 @@ pub fn build_meshes(graph: &NodeGraph, warnings: &mut Vec<String>) -> Vec<Mesh> 
 /// cannot be read.
 pub fn build_mesh(graph: &NodeGraph, id: NodeId, warnings: &mut Vec<String>) -> Option<Mesh> {
     let label = graph.path(id);
-    let source = geometry_source(graph, id, &label, warnings)?;
+    let mut skin_cluster = None;
+    let source = geometry_source(graph, id, &label, &mut skin_cluster, warnings)?;
     let src = graph.node(source);
     if source != id && has_tweaks(graph.node(id)) {
         warnings.push(format!(
@@ -55,6 +56,7 @@ pub fn build_mesh(graph: &NodeGraph, id: NodeId, warnings: &mut Vec<String>) -> 
             mesh.node = id;
             mesh.name = node.name.clone();
             mesh.parents = graph.parents(id).collect();
+            mesh.skin_cluster = skin_cluster;
             mesh.double_sided = scalar(node, "ds").is_none_or(|v| v != 0.0);
             mesh.visible = scalar(node, "v").is_none_or(|v| v != 0.0);
             if broken_faces > 0 {
@@ -97,11 +99,13 @@ fn is_deformer(node_type: &str) -> bool {
 }
 
 /// The mesh node that holds the shape of `id`: `id` itself, or the
-/// intermediate mesh at the start of its deformer chain.
+/// intermediate mesh at the start of its deformer chain. The first
+/// skinCluster on the way goes to `skin_cluster`.
 fn geometry_source(
     graph: &NodeGraph,
     id: NodeId,
     label: &str,
+    skin_cluster: &mut Option<NodeId>,
     warnings: &mut Vec<String>,
 ) -> Option<NodeId> {
     let mut current = id;
@@ -159,6 +163,15 @@ fn geometry_source(
             ));
             return None;
         };
+        if node_type == "skinCluster" {
+            if skin_cluster.is_some() {
+                warnings.push(format!(
+                    "{label}: several skinClusters deform the mesh; only the nearest is used"
+                ));
+            } else {
+                *skin_cluster = Some(current);
+            }
+        }
         if is_deformer(node_type)
             && !matches!(node_type, "skinCluster" | "tweak")
             && !ignored.contains(&node_type)

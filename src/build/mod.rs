@@ -12,6 +12,7 @@
 pub mod dag;
 pub mod mesh;
 pub mod shading;
+pub mod skin;
 pub mod texture;
 pub mod triangulate;
 pub mod units;

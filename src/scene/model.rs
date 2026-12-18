@@ -95,6 +95,8 @@ pub struct Mesh {
     /// The material assignment of each instance, in the order of
     /// [`Mesh::parents`] (filled by `build::shading`).
     pub materials: Vec<MaterialBinding>,
+    /// The skinCluster in the mesh's deformer chain, if any.
+    pub skin_cluster: Option<NodeId>,
 }
 
 /// The materials (shading engines) one instance of a mesh uses.
@@ -344,4 +346,35 @@ pub struct UvTransform {
     pub scale: [f64; 2],
     pub rotation: f64,
     pub translation: [f64; 2],
+}
+
+/// A joint hierarchy written as one UsdSkel `Skeleton` (ADR 0020).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Skeleton {
+    /// The root joint: a joint whose parent is not a joint.
+    pub root: NodeId,
+    /// The root joint and the joints below it, depth first (parents before
+    /// children).
+    pub joints: Vec<Joint>,
+    /// The transform that becomes the `SkelRoot`: the nearest common parent
+    /// of the root joint and the meshes skinned to it. `None` when that is
+    /// the world: a new `SkelRoot` prim at the top holds them.
+    pub skel_root: Option<NodeId>,
+    /// The mesh (shape) nodes whose skinCluster uses these joints.
+    pub skinned: Vec<NodeId>,
+}
+
+/// One joint of a [`Skeleton`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Joint {
+    pub node: NodeId,
+    /// The joint node's own name.
+    pub name: String,
+    /// Index of the parent joint in [`Skeleton::joints`]; `None` for the
+    /// root.
+    pub parent: Option<usize>,
+    /// World matrix at bind time (`bindTransforms`).
+    pub bind: DMat4,
+    /// Local matrix, relative to the parent joint (`restTransforms`).
+    pub rest: DMat4,
 }

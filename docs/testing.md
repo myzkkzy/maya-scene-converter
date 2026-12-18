@@ -11,7 +11,7 @@ Maya・Python・OpenUSD を使わずに確かめる（[ADR 0009](adr/0009-no-pyt
 ## 1. 単体・結合テスト
 - 各モジュールの単体テストは同じファイルの `#[cfg(test)] mod tests` に書く
 - 結合テストは `tests/` に置き、`tests/fixtures/` の .ma を変換して結果を確かめる。共通の処理（fixture・samples・out のパス、シーンの列挙）は `tests/common/mod.rs` にある
-- fixture は**手書きの最小の .ma**。1 つのファイルで 1 つのことを確かめる（今後の例：`two_joints_skin.ma`、`anim_tangents.ma`）
+- fixture は**手書きの最小の .ma**。1 つのファイルで 1 つのことを確かめる（今後の例：`anim_tangents.ma`）
 - 確かめること：点の数・面の数・UV・法線・行列・ウェイト合計＝1・指定フレームの値
 - 書き出した .usda はテストの中で読み直し、構文（括弧の対応・型名・配列の長さ・参照先のパスの存在）を確かめる
 - Maya が無いため、Maya で評価した値は期待値にできない。animCurve の評価などは Autodesk のドキュメントに書かれた計算式から手で求めた値を期待値にし、出典をテストのコメントに書く。計算式がわからないときは推測せずユーザーに相談する
@@ -26,6 +26,7 @@ Maya・Python・OpenUSD を使わずに確かめる（[ADR 0009](adr/0009-no-pyt
 | `textured_cube.ma` | `cube.ma` のキューブに、色が file テクスチャ（`textures/checker.png`、2×2 リピート）の lambert を割り当てたもの |
 | `texture_inputs.ma` | file テクスチャをシェーダーのいろいろな入力につないだ三角形 4 つ（色・透明度・ラフネス・メタリック・法線マップ・place2dTexture、警告になるもの） |
 | `textures/checker.png` | 上の 2 つが使う 64×64 のチェッカー柄の画像（Blender で作成） |
+| `two_joints_skin.ma` | グループ `character` の下の joint 2 本と、それにスキンした四角形 2 枚のメッシュ（bindPreMatrix はすべての回転が 0 の姿勢、ファイルの姿勢は joint1 を Z 30°） |
 | `plane.ma` | 2×2 分割の平面（頂点 9・ソフトエッジ 12・四角形 4・UV 9） |
 | `uv_sets.ma` | UV セットが 2 つ（`map1`・`lightmap`）ある四角形 1 枚 |
 | `face_with_hole.ma` | 四角い穴が 1 つある面 1 枚（頂点 8・ハードエッジ 8、面積 12） |

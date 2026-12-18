@@ -23,6 +23,7 @@ fn fixtures_exist() {
         "shaders.ma",
         "texture_inputs.ma",
         "textured_cube.ma",
+        "two_joints_skin.ma",
         "uv_sets.ma",
     ] {
         assert!(

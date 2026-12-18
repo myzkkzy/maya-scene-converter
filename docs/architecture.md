@@ -20,7 +20,7 @@ src/
     graph.rs         Node グラフ：ノード（名前・型・親・属性・追加属性）と接続、名前・DAG パスでの検索
     attr.rs          属性パス（.wl[3].w[1] など）と値の型（.ma・.mb で共通）、長い属性名 → 短い属性名
     from_ma.rs       .ma のコマンドを Maya と同じ順番で適用して Node グラフを作る
-    model.rs         Hierarchy・Transform（ローカル・ワールド行列）・Mesh・Material（割り当て）・Units。今後 Texture / Skeleton / Skin / AnimCurve
+    model.rs         Hierarchy・Transform（ローカル・ワールド行列）・Mesh・Material（割り当て）・Units・Texture・Skeleton。今後 Skin / AnimCurve
   ma/
     encoding.rs      //Codeset: に従って UTF-8 に変換（ADR 0014）
     lexer.rs         MEL のトークン化（文字列の + 連結・( ) 囲みを含む）、文の区切り
@@ -35,7 +35,7 @@ src/
     triangulate.rs   穴のある面の三角形分割
     shading.rs       shadingEngine とオブジェクト全体・面ごとの割り当て、シェーダー → UsdPreviewSurface の値
     texture.rs       シェーダーにつながる file・place2dTexture・bump2d → テクスチャ
-    skin.rs          joint 階層・skinCluster
+    skin.rs          joint 階層 → Skeleton（bindTransforms・restTransforms）・SkelRoot の位置（ADR 0020）。今後 skinCluster のウェイト
     anim.rs          animCurve の評価と焼き込み
     units.rs         currentUnit（長さ・時間）・upAxis（top カメラの位置から。ADR 0017）
   usd/
@@ -54,7 +54,7 @@ tests/
 ## Maya と USD の対応表
 | Maya | USD |
 |---|---|
-| transform | `Xform`（`xformOp:transform` の行列 1 本） |
+| transform | `Xform`（`xformOp:transform` の行列 1 本）。メッシュか joint を下に持つものだけ書く |
 | mesh | `Mesh`：points / faceVertexCounts / faceVertexIndices / extent、`subdivisionScheme = "none"`、`doubleSided` |
 | 穴のある面（polyFaces の `h`） | 三角形に分割する（USD の面は穴を持てない） |
 | デフォーマー（skinCluster など）の付いたメッシュ | 入力をたどった先の Orig（intermediate）メッシュの形を使う |
@@ -64,7 +64,7 @@ tests/
 | shadingEngine（面ごと：`instObjGroups[i].objectGroups[k]` と `.gcl` のコンポーネント） | `GeomSubset`（familyName=materialBind）＋ `material:binding` |
 | lambert / blinn / phong / standardSurface / aiStandardSurface | `Material` ＋ `UsdPreviewSurface`（下の表。そのほかのシェーダーは灰色にして警告） |
 | file ＋ place2dTexture（＋ bump2d の法線マップ） | `UsdUVTexture` ＋ `UsdPrimvarReader_float2`（＋ `UsdTransform2d`）（下の「テクスチャ」） |
-| joint 階層 | `SkelRoot` ＞ `Skeleton`（joints / bindTransforms / restTransforms） |
+| joint 階層 | ルート joint ごとに `Skeleton`（joints / bindTransforms / restTransforms）。スキンするメッシュとの共通の親を `SkelRoot` にする（ADR 0020） |
 | skinCluster | `primvars:skel:jointIndices` / `jointWeights`、`skel:geomBindTransform` |
 | joint のアニメーション | `SkelAnimation`（translations / rotations / scales）をフレームごとに |
 | ほかの transform のアニメーション | `xformOp` の timeSamples をフレームごとに |
