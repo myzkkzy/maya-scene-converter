@@ -47,3 +47,4 @@
 | [0015](0015-ascii-prim-names.md) | USD の prim 名は ASCII の識別子にする | 採用 |
 | [0016](0016-claude-merges-with-permission.md) | ユーザーが許可した PR は Claude がマージする | 採用 |
 | [0017](0017-units-and-up-axis.md) | 単位はメタデータで伝え、upAxis は top カメラの位置から決める | 採用 |
+| [0018](0018-material-prims-in-looks-scope.md) | マテリアルは Looks スコープに置き、シェーダーの名前を付ける | 提案 |

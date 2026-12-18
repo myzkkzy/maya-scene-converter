@@ -77,6 +77,9 @@ pub struct Mesh {
     pub points: Vec<DVec3>,
     /// Number of vertices of each face.
     pub face_vertex_counts: Vec<u32>,
+    /// The Maya face each face comes from. Faces with holes are split into
+    /// triangles, so one Maya face can give several faces.
+    pub face_sources: Vec<u32>,
     /// Point index of each face-vertex, face by face.
     pub face_vertex_indices: Vec<u32>,
     /// UV sets in the order of the mesh node's `uvSet` elements.
@@ -86,6 +89,40 @@ pub struct Mesh {
     pub double_sided: bool,
     /// The mesh node's `visibility`.
     pub visible: bool,
+    /// The transforms the mesh node is under, in Maya's instance order:
+    /// `instObjGroups[i]` belongs to the `i`-th one.
+    pub parents: Vec<NodeId>,
+    /// The material assignment of each instance, in the order of
+    /// [`Mesh::parents`] (filled by `build::shading`).
+    pub materials: Vec<MaterialBinding>,
+}
+
+/// The materials (shading engines) one instance of a mesh uses.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MaterialBinding {
+    /// The material of the whole mesh, and of faces in no group.
+    pub whole: Option<NodeId>,
+    /// Materials of groups of faces. Face indices are the [`Mesh`]'s own
+    /// (after splitting faces with holes), sorted, and in one group only.
+    pub face_groups: Vec<FaceGroup>,
+}
+
+/// Faces of a mesh that use one material.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FaceGroup {
+    /// The shadingEngine node.
+    pub engine: NodeId,
+    pub faces: Vec<u32>,
+}
+
+/// A material (Maya shadingEngine) used by the meshes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Material {
+    /// The shadingEngine node.
+    pub engine: NodeId,
+    /// The surface shader's name (`lambert2`), or the shadingEngine's when
+    /// it has no shader.
+    pub name: String,
 }
 
 /// One UV set, indexed per face-vertex.

@@ -54,6 +54,7 @@ pub fn build_mesh(graph: &NodeGraph, id: NodeId, warnings: &mut Vec<String>) -> 
             let node = graph.node(id);
             mesh.node = id;
             mesh.name = node.name.clone();
+            mesh.parents = graph.parents(id).collect();
             mesh.double_sided = scalar(node, "ds").is_none_or(|v| v != 0.0);
             mesh.visible = scalar(node, "v").is_none_or(|v| v != 0.0);
             if broken_faces > 0 {
@@ -404,10 +405,12 @@ fn assemble(
 
     // Faces with holes become triangles.
     let mut counts = Vec::with_capacity(faces.len());
+    let mut sources = Vec::with_capacity(faces.len());
     let mut order: Vec<usize> = Vec::with_capacity(corners.len());
-    for face in &loops {
+    for (f, face) in loops.iter().enumerate() {
         if face.len() == 1 {
             counts.push(face[0].len() as u32);
+            sources.push(f as u32);
             order.extend(&face[0]);
         } else {
             let (triangles, clean) = triangulate(&corner_points, &face[0], &face[1..]);
@@ -421,6 +424,7 @@ fn assemble(
                     continue;
                 }
                 counts.push(3);
+                sources.push(f as u32);
                 order.extend(t);
             }
         }
@@ -450,6 +454,7 @@ fn assemble(
     let mesh = Mesh {
         points,
         face_vertex_counts: counts,
+        face_sources: sources,
         face_vertex_indices: order.iter().map(|&c| corners[c].vertex).collect(),
         uv_sets,
         normals: order.iter().map(|&c| normals[c]).collect(),

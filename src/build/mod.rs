@@ -2,13 +2,15 @@
 //!
 //! - [`dag`]: the transform hierarchy and its matrices
 //! - [`mesh`]: polygon meshes (vertices, faces, UV sets, normals)
+//! - [`shading`]: which material each face uses
 //! - [`triangulate`]: splitting faces with holes into triangles
 //! - [`units`]: scene units and up axis
 //!
-//! Planned submodules: `shading` (#13-#15), `skin` (#16, #17),
+//! Planned submodules: `skin` (#16, #17),
 //! `anim` (#18-#20).
 
 pub mod dag;
 pub mod mesh;
+pub mod shading;
 pub mod triangulate;
 pub mod units;

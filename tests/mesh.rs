@@ -5,7 +5,7 @@
 mod common;
 
 use glam::DVec3;
-use msc::build::{dag, mesh, units};
+use msc::build::{dag, mesh, shading, units};
 use msc::scene::model::Mesh;
 use msc::{ma, scene, usd};
 
@@ -14,10 +14,11 @@ fn convert(name: &str) -> (Vec<Mesh>, String) {
     let built = scene::from_ma(&ma::read(&common::fixture(name)).unwrap());
     let mut warnings = built.warnings.clone();
     let hierarchy = dag::build_hierarchy(&built.graph, &mut warnings);
-    let meshes = mesh::build_meshes(&built.graph, &mut warnings);
+    let mut meshes = mesh::build_meshes(&built.graph, &mut warnings);
+    let materials = shading::assign_materials(&built.graph, &mut meshes, &mut warnings);
     let units = units::scene_units(&built.graph, &mut warnings);
     assert!(warnings.is_empty(), "{name}: {warnings:?}");
-    let mut layer = usd::scene_layer(&hierarchy, &meshes);
+    let mut layer = usd::scene_layer(&hierarchy, &meshes, &materials);
     usd::set_units(&mut layer, &units);
     let text = usd::to_usda(&layer);
     check_syntax(&text);
@@ -104,6 +105,38 @@ fn cube() {
     }
     assert!(text.contains("def Xform \"pCube1\""));
     assert!(text.contains("def Mesh \"pCube1Shape\""));
+    // The whole cube uses the default material.
+    assert!(
+        text.contains("rel material:binding = </pCube1/Looks/lambert1>"),
+        "{text}"
+    );
+    assert!(text.contains("def Material \"lambert1\""));
+}
+
+#[test]
+fn cube_two_materials() {
+    let (meshes, text) = convert("cube_two_materials.ma");
+    let m = &meshes[0];
+    assert_counts(m, 8, 6, 24);
+    let groups = &m.materials[0].face_groups;
+    let faces: Vec<&[u32]> = groups.iter().map(|g| g.faces.as_slice()).collect();
+    assert_eq!(faces, [&[0, 1, 2][..], &[3, 4, 5][..]]);
+    assert_eq!(m.materials[0].whole, None);
+    for expected in [
+        "uniform token subsetFamily:materialBind:familyType = \"nonOverlapping\"",
+        "def GeomSubset \"red\" (\n            prepend apiSchemas = [\"MaterialBindingAPI\"]\n        )",
+        "int[] indices = [0, 1, 2]",
+        "rel material:binding = </pCube1/Looks/red>",
+        "def GeomSubset \"blue\"",
+        "int[] indices = [3, 4, 5]",
+        "rel material:binding = </pCube1/Looks/blue>",
+        "def Material \"red\"",
+        "def Material \"blue\"",
+    ] {
+        assert!(text.contains(expected), "missing {expected}:\n{text}");
+    }
+    // The mesh itself has no binding: every face is in a subset.
+    assert!(!text.contains("def Mesh \"pCube1Shape\" ("), "{text}");
 }
 
 #[test]

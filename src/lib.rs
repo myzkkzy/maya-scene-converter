@@ -66,18 +66,20 @@ pub fn convert(input: &Path, options: &ConvertOptions) -> Result<Report> {
     warnings.extend(built.warnings.iter().cloned());
     let units = build::units::scene_units(&built.graph, &mut warnings);
     let hierarchy = build::dag::build_hierarchy(&built.graph, &mut warnings);
-    let meshes = build::mesh::build_meshes(&built.graph, &mut warnings);
+    let mut meshes = build::mesh::build_meshes(&built.graph, &mut warnings);
+    let materials = build::shading::assign_materials(&built.graph, &mut meshes, &mut warnings);
     log::info!(
-        "{}: {} transforms, {} meshes, {} m per unit, {} fps, {:?} up",
+        "{}: {} transforms, {} meshes, {} materials, {} m per unit, {} fps, {:?} up",
         input.display(),
         hierarchy.iter().count(),
         meshes.len(),
+        materials.len(),
         units.meters_per_unit,
         units.frames_per_second,
         units.up_axis
     );
 
-    let mut layer = usd::scene_layer(&hierarchy, &meshes);
+    let mut layer = usd::scene_layer(&hierarchy, &meshes, &materials);
     usd::set_units(&mut layer, &units);
     if let Some(parent) = output.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent).map_err(|source| Error::Write {

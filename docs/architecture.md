@@ -20,7 +20,7 @@ src/
     graph.rs         Node グラフ：ノード（名前・型・親・属性・追加属性）と接続、名前・DAG パスでの検索
     attr.rs          属性パス（.wl[3].w[1] など）と値の型（.ma・.mb で共通）、長い属性名 → 短い属性名
     from_ma.rs       .ma のコマンドを Maya と同じ順番で適用して Node グラフを作る
-    model.rs         Hierarchy・Transform（ローカル・ワールド行列）・Mesh・Units。今後 Material / Texture / Skeleton / Skin / AnimCurve
+    model.rs         Hierarchy・Transform（ローカル・ワールド行列）・Mesh・Material（割り当て）・Units。今後 Texture / Skeleton / Skin / AnimCurve
   ma/
     encoding.rs      //Codeset: に従って UTF-8 に変換（ADR 0014）
     lexer.rs         MEL のトークン化（文字列の + 連結・( ) 囲みを含む）、文の区切り
@@ -33,14 +33,14 @@ src/
     dag.rs           transform 階層・ローカル行列（t, r, ro, s, sh, rp, rpt, sp, spt, ra、joint の jo・is）・ワールド行列
     mesh.rs          頂点・面・UV・法線（ハード・ソフトエッジから計算）。デフォーマーの付いたメッシュは Orig の形を使う
     triangulate.rs   穴のある面の三角形分割
-    shading.rs       shadingEngine・フェース割り当て・シェーダー・file ノード
+    shading.rs       shadingEngine とオブジェクト全体・面ごとの割り当て（今後シェーダー・file ノード）
     skin.rs          joint 階層・skinCluster
     anim.rs          animCurve の評価と焼き込み
     units.rs         currentUnit（長さ・時間）・upAxis（top カメラの位置から。ADR 0017）
   usd/
     layer.rs         USD のレイヤー・prim・属性・値（Maya を知らない）
     name.rs          prim 名を USD の識別子に直す（ADR 0015）
-    scene.rs         モデル（階層・メッシュ）→ レイヤー
+    scene.rs         モデル（階層・メッシュ・マテリアル）→ レイヤー
     writer.rs        .usda の書き出し
     usdz.rs          usdz パッケージ
   report.rs          警告・エラーの集計
@@ -58,8 +58,8 @@ tests/
 | デフォーマー（skinCluster など）の付いたメッシュ | 入力をたどった先の Orig（intermediate）メッシュの形を使う |
 | UV セット | `primvars:st`（faceVarying、`primvars:st:indices` 付き）、2 つめ以降は `primvars:st1`… |
 | 法線 | `normals`（faceVarying）。ハード・ソフトエッジから計算する（ロックされた法線は未対応で警告） |
-| shadingEngine（オブジェクト全体） | `material:binding` |
-| shadingEngine（面ごと） | `GeomSubset`（familyName=materialBind）＋ `material:binding` |
+| shadingEngine（オブジェクト全体） | Mesh の `material:binding`。マテリアルは `Looks` スコープの `Material`（ADR 0018） |
+| shadingEngine（面ごと：`instObjGroups[i].objectGroups[k]` と `.gcl` のコンポーネント） | `GeomSubset`（familyName=materialBind）＋ `material:binding` |
 | lambert / blinn / phong / standardSurface / aiStandardSurface | `Material` ＋ `UsdPreviewSurface` |
 | file ＋ place2dTexture | `UsdUVTexture` ＋ `UsdPrimvarReader_float2`（＋ `UsdTransform2d`） |
 | joint 階層 | `SkelRoot` ＞ `Skeleton`（joints / bindTransforms / restTransforms） |
