@@ -97,3 +97,41 @@ pub struct UvSet {
     /// Index into `values` for each face-vertex.
     pub indices: Vec<u32>,
 }
+
+/// Scene-wide units and orientation, for the USD layer metadata.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Units {
+    /// Length of one scene unit in meters (centimeters: 0.01).
+    pub meters_per_unit: f64,
+    /// Frames per second of the scene's time unit (film: 24).
+    pub frames_per_second: f64,
+    pub up_axis: UpAxis,
+}
+
+impl Default for Units {
+    /// Maya's defaults: centimeters, film (24 fps), Y up.
+    fn default() -> Self {
+        Self {
+            meters_per_unit: 0.01,
+            frames_per_second: 24.0,
+            up_axis: UpAxis::Y,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum UpAxis {
+    #[default]
+    Y,
+    Z,
+}
+
+impl UpAxis {
+    /// The value of USD's `upAxis` layer metadata.
+    pub fn token(self) -> &'static str {
+        match self {
+            UpAxis::Y => "Y",
+            UpAxis::Z => "Z",
+        }
+    }
+}

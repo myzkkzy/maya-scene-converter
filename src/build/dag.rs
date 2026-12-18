@@ -320,7 +320,7 @@ pub(crate) fn scalar(node: &Node, name: &str) -> Option<f64> {
 
 /// A 3-component attribute, applying `setAttr`s of the compound (`.t`) and
 /// of its children (`.tx`) in file order.
-fn vec3(node: &Node, compound: &str, children: [&str; 3], default: DVec3) -> DVec3 {
+pub(crate) fn vec3(node: &Node, compound: &str, children: [&str; 3], default: DVec3) -> DVec3 {
     let mut value = default;
     for entry in &node.attrs {
         let Some(numbers) = numbers(&entry.data) else {

@@ -5,7 +5,7 @@
 mod common;
 
 use glam::DVec3;
-use msc::build::{dag, mesh};
+use msc::build::{dag, mesh, units};
 use msc::scene::model::Mesh;
 use msc::{ma, scene, usd};
 
@@ -15,8 +15,11 @@ fn convert(name: &str) -> (Vec<Mesh>, String) {
     let mut warnings = built.warnings.clone();
     let hierarchy = dag::build_hierarchy(&built.graph, &mut warnings);
     let meshes = mesh::build_meshes(&built.graph, &mut warnings);
+    let units = units::scene_units(&built.graph, &mut warnings);
     assert!(warnings.is_empty(), "{name}: {warnings:?}");
-    let text = usd::to_usda(&usd::scene_layer(&hierarchy, &meshes));
+    let mut layer = usd::scene_layer(&hierarchy, &meshes);
+    usd::set_units(&mut layer, &units);
+    let text = usd::to_usda(&layer);
     check_syntax(&text);
     let dir = common::out_dir().join("fixtures");
     std::fs::create_dir_all(&dir).unwrap();

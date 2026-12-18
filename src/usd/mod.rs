@@ -13,5 +13,5 @@ pub use layer::{
     Attribute, Layer, ListOp, Metadata, Prim, Property, Relationship, Specifier, Value, Variability,
 };
 pub use name::{NameRegistry, sanitize};
-pub use scene::scene_layer;
+pub use scene::{scene_layer, set_units};
 pub use writer::{to_usda, write_file};

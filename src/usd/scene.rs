@@ -14,10 +14,10 @@ use glam::DVec3;
 use super::layer::{Attribute, Layer, Prim, Value};
 use super::name::NameRegistry;
 use crate::scene::graph::NodeId;
-use crate::scene::model::{Hierarchy, Mesh, Transform, usd_rows};
+use crate::scene::model::{Hierarchy, Mesh, Transform, Units, usd_rows};
 
 /// Builds the layer for `hierarchy` and `meshes`. The layer metadata
-/// (units, up axis) is left for the caller.
+/// (units, up axis) is set with [`set_units`].
 pub fn scene_layer(hierarchy: &Hierarchy, meshes: &[Mesh]) -> Layer {
     let by_node: HashMap<NodeId, &Mesh> = meshes.iter().map(|m| (m.node, m)).collect();
     let mut names = NameRegistry::new();
@@ -34,6 +34,15 @@ pub fn scene_layer(hierarchy: &Hierarchy, meshes: &[Mesh]) -> Layer {
         root_prims,
         ..Layer::default()
     }
+}
+
+/// Sets the layer metadata for `units`: `metersPerUnit`, `upAxis`, and
+/// `timeCodesPerSecond` = `framesPerSecond` (one time code per Maya frame).
+pub fn set_units(layer: &mut Layer, units: &Units) {
+    layer.meters_per_unit = Some(units.meters_per_unit);
+    layer.up_axis = Some(units.up_axis.token().to_string());
+    layer.time_codes_per_second = Some(units.frames_per_second);
+    layer.frames_per_second = Some(units.frames_per_second);
 }
 
 fn transform_prim(
@@ -262,5 +271,22 @@ def Xform "grp"
             .map(|p| p.name.as_str())
             .collect();
         assert_eq!(names, ["ns_tri", "ns_tri_1"]);
+    }
+
+    #[test]
+    fn units_become_layer_metadata() {
+        let mut layer = Layer::default();
+        set_units(
+            &mut layer,
+            &Units {
+                meters_per_unit: 0.01,
+                frames_per_second: 30.0,
+                up_axis: crate::scene::model::UpAxis::Z,
+            },
+        );
+        assert_eq!(
+            to_usda(&layer),
+            "#usda 1.0\n(\n    framesPerSecond = 30\n    metersPerUnit = 0.01\n    timeCodesPerSecond = 30\n    upAxis = \"Z\"\n)\n"
+        );
     }
 }

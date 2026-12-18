@@ -20,7 +20,7 @@ src/
     graph.rs         Node グラフ：ノード（名前・型・親・属性・追加属性）と接続、名前・DAG パスでの検索
     attr.rs          属性パス（.wl[3].w[1] など）と値の型（.ma・.mb で共通）、長い属性名 → 短い属性名
     from_ma.rs       .ma のコマンドを Maya と同じ順番で適用して Node グラフを作る
-    model.rs         Hierarchy・Transform（ローカル・ワールド行列）。今後 Mesh / Material / Texture / Skeleton / Skin / AnimCurve
+    model.rs         Hierarchy・Transform（ローカル・ワールド行列）・Mesh・Units。今後 Material / Texture / Skeleton / Skin / AnimCurve
   ma/
     encoding.rs      //Codeset: に従って UTF-8 に変換（ADR 0014）
     lexer.rs         MEL のトークン化（文字列の + 連結・( ) 囲みを含む）、文の区切り
@@ -36,7 +36,7 @@ src/
     shading.rs       shadingEngine・フェース割り当て・シェーダー・file ノード
     skin.rs          joint 階層・skinCluster
     anim.rs          animCurve の評価と焼き込み
-    units.rs         currentUnit・upAxis
+    units.rs         currentUnit（長さ・時間）・upAxis（top カメラの位置から。ADR 0017）
   usd/
     layer.rs         USD のレイヤー・prim・属性・値（Maya を知らない）
     name.rs          prim 名を USD の識別子に直す（ADR 0015）
@@ -66,9 +66,9 @@ tests/
 | skinCluster | `primvars:skel:jointIndices` / `jointWeights`、`skel:geomBindTransform` |
 | joint のアニメーション | `SkelAnimation`（translations / rotations / scales）をフレームごとに |
 | ほかの transform のアニメーション | `xformOp` の timeSamples をフレームごとに |
-| currentUnit linear | `metersPerUnit`（cm → 0.01） |
-| currentUnit time | `timeCodesPerSecond`（film → 24、ntsc → 30 など） |
-| upAxis | `upAxis` |
+| currentUnit linear | `metersPerUnit`（cm → 0.01）。値は変換しない |
+| currentUnit time | `timeCodesPerSecond` と `framesPerSecond`（film → 24、ntsc → 30、`29.97df` → 29.97 など） |
+| upAxis | `upAxis`（シーンに保存されないため、`top` カメラの位置から決める。ADR 0017） |
 
 シェーダーの属性ごとの対応は [#14](https://github.com/myzkkzy/maya-scene-converter/issues/14) で追記する。
 

@@ -47,11 +47,15 @@ pub fn convert(input: &Path, options: &ConvertOptions) -> Result<Report> {
             let mut warnings = built.warnings.clone();
             let hierarchy = build::dag::build_hierarchy(&built.graph, &mut warnings);
             let meshes = build::mesh::build_meshes(&built.graph, &mut warnings);
+            let units = build::units::scene_units(&built.graph, &mut warnings);
             log::info!(
-                "{}: {} transforms, {} meshes",
+                "{}: {} transforms, {} meshes, {} m per unit, {} fps, {:?} up",
                 input.display(),
                 hierarchy.iter().count(),
-                meshes.len()
+                meshes.len(),
+                units.meters_per_unit,
+                units.frames_per_second,
+                units.up_axis
             );
             for warning in doc.warnings.iter().chain(&warnings) {
                 log::warn!("{}: {warning}", input.display());
