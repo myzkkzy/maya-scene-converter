@@ -44,7 +44,14 @@ pub fn convert(input: &Path, options: &ConvertOptions) -> Result<Report> {
                 built.graph.len(),
                 built.graph.connections().len()
             );
-            for warning in doc.warnings.iter().chain(&built.warnings) {
+            let mut warnings = built.warnings.clone();
+            let hierarchy = build::dag::build_hierarchy(&built.graph, &mut warnings);
+            log::info!(
+                "{}: {} transforms",
+                input.display(),
+                hierarchy.iter().count()
+            );
+            for warning in doc.warnings.iter().chain(&warnings) {
                 log::warn!("{}: {warning}", input.display());
             }
             Err(Error::NotImplemented("conversion"))

@@ -221,11 +221,9 @@ impl Builder {
     }
 
     fn parent(&mut self, line: u32, children: &[String], parent: Option<&str>, flags: &[Flag]) {
-        if flags.iter().any(|(k, _)| k == "add" || k == "rm") {
-            self.warn(
-                line,
-                "instancing (`parent -add` / `-rm`) is not supported; skipped".into(),
-            );
+        let has = |key: &str| flags.iter().any(|(k, _)| k == key);
+        if has("rm") {
+            self.warn(line, "`parent -rm` is not supported; skipped".into());
             return;
         }
         let parent_id = match parent {
@@ -236,8 +234,16 @@ impl Builder {
             None => None,
         };
         for child in children {
-            if let Some(child_id) = self.resolve(line, child) {
-                self.graph().set_parent(child_id, parent_id);
+            let Some(child_id) = self.resolve(line, child) else {
+                continue;
+            };
+            match (has("add"), parent_id) {
+                // `parent -s -nc -r -add "|a|aShape" "b";`: an instance.
+                (true, Some(parent_id)) => self.graph().add_instance_parent(child_id, parent_id),
+                (true, None) => {
+                    self.warn(line, "`parent -add -w` is not supported; skipped".into())
+                }
+                (false, _) => self.graph().set_parent(child_id, parent_id),
             }
         }
     }
@@ -474,7 +480,7 @@ parent -w "c";
 createNode transform -n "a" -p "missing";
 connectAttr "a.t" "nope.t";
 setAttr "a.bad[" 1;
-parent -add "a" "a";
+parent -rm "a" "a";
 "#,
         );
         assert_eq!(b.warnings.len(), 6, "{:?}", b.warnings);
@@ -483,7 +489,7 @@ parent -add "a" "a";
         assert!(b.warnings[2].starts_with("line 2: transform node created at the root"));
         assert!(b.warnings[3].starts_with("line 3: no node named \"nope\""));
         assert!(b.warnings[4].starts_with("line 4: bad attribute path"));
-        assert!(b.warnings[5].starts_with("line 5: instancing"));
+        assert!(b.warnings[5].starts_with("line 5: `parent -rm`"));
         // The node is still created.
         assert!(b.graph.find("|a").is_ok());
     }

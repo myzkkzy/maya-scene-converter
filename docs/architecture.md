@@ -20,7 +20,7 @@ src/
     graph.rs         Node グラフ：ノード（名前・型・親・属性・追加属性）と接続、名前・DAG パスでの検索
     attr.rs          属性パス（.wl[3].w[1] など）と値の型（.ma・.mb で共通）、長い属性名 → 短い属性名
     from_ma.rs       .ma のコマンドを Maya と同じ順番で適用して Node グラフを作る
-    model.rs         Mesh / Material / Texture / Skeleton / Skin / AnimCurve / Xform
+    model.rs         Hierarchy・Transform（ローカル・ワールド行列）。今後 Mesh / Material / Texture / Skeleton / Skin / AnimCurve
   ma/
     encoding.rs      //Codeset: に従って UTF-8 に変換（ADR 0014）
     lexer.rs         MEL のトークン化（文字列の + 連結・( ) 囲みを含む）、文の区切り
@@ -30,7 +30,7 @@ src/
     iff.rs           IFF チャンク（FOR4/FOR8、LIS4/LIS8、CAT4/CAT8）
     reader.rs        チャンク → Node グラフ
   build/
-    dag.rs           transform 階層・ローカル行列（t, r, ro, jo, s, sh, rp, sp, ra）
+    dag.rs           transform 階層・ローカル行列（t, r, ro, s, sh, rp, rpt, sp, spt, ra、joint の jo・is）・ワールド行列
     mesh.rs          頂点・面・UV・法線
     shading.rs       shadingEngine・フェース割り当て・シェーダー・file ノード
     skin.rs          joint 階層・skinCluster
