@@ -9,6 +9,7 @@
 //! Planned submodules: `skin` (#16, #17),
 //! `anim` (#18-#20).
 
+pub mod anim;
 pub mod dag;
 pub mod mesh;
 pub mod shading;

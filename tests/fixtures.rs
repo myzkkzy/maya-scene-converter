@@ -15,6 +15,7 @@ fn fixtures_exist() {
         .filter_map(|p| p.file_name()?.to_str())
         .collect();
     for expected in [
+        "anim_tangents.ma",
         "cube.ma",
         "cube_two_materials.ma",
         "empty.ma",
