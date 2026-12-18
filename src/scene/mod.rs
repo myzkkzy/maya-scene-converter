@@ -8,11 +8,13 @@
 
 pub mod attr;
 pub mod from_ma;
+pub mod from_mb;
 pub mod graph;
 pub mod model;
 
 pub use attr::{AttrData, AttrPath, Index, Segment, Value};
 pub use from_ma::{Built, from_ma};
+pub use from_mb::from_mb;
 pub use graph::{
     AddedAttr, AttrEntry, Connection, FileReference, FindError, Node, NodeGraph, NodeId, Plug,
     SceneInfo,

@@ -2,10 +2,12 @@
 //!
 //! bytes --[`iff`]--> chunk tree --[`header`]--> [`Document`]
 //!
-//! The node graph is built from the chunk tree in #22.
+//! [`reader`] turns the chunks into `.ma` commands, from which
+//! [`crate::scene::from_mb()`] builds the node graph (#22).
 
 pub mod header;
 pub mod iff;
+pub mod reader;
 
 use std::path::Path;
 

@@ -100,8 +100,10 @@ fn print_summary(samples: &Path, results: &[(&Path, Outcome)]) {
     );
 }
 
-/// Reads the chunk tree of every `.mb` in `MSC_SAMPLES_DIR` (#21): a scene
-/// fails when it cannot be read or when chunks had to be skipped.
+/// Reads the chunk tree of every `.mb` in `MSC_SAMPLES_DIR` (#21) and builds
+/// its node graph (#22): a scene fails when it cannot be read, when chunks
+/// had to be skipped, or when the graph does not have one node per `CREA`
+/// chunk and one connection per `CWFL` chunk, or has unknown node types.
 #[test]
 #[ignore = "needs local scenes: set MSC_SAMPLES_DIR (docs/testing.md)"]
 fn scan_all_mb_samples() {
@@ -143,6 +145,32 @@ fn scan_all_mb_samples() {
                 for warning in &doc.warnings {
                     println!("           {warning}");
                 }
+                // The node graph (#22): one node per CREA, one connection per
+                // CWFL, and every node type code known.
+                let (mut crea, mut cwfl) = (0, 0);
+                doc.iff.root.walk(&mut |c, _| match &c.tag.0 {
+                    b"CREA" => crea += 1,
+                    b"CWFL" => cwfl += 1,
+                    _ => {}
+                });
+                let built = msc::scene::from_mb(&doc);
+                let created = built.graph.nodes().filter(|(_, n)| !n.implicit).count();
+                let unknown: Vec<&str> = built
+                    .graph
+                    .nodes()
+                    .filter(|(_, n)| n.node_type.starts_with("mb:"))
+                    .map(|(_, n)| n.node_type.as_str())
+                    .collect();
+                let connections = built.graph.connections().len();
+                if created != crea || connections != cwfl || !unknown.is_empty() {
+                    failed += 1;
+                    println!(
+                        "GRAPH    {name}: {created} nodes for {crea} CREA, {connections} \
+                         connections for {cwfl} CWFL, unknown types {unknown:?}"
+                    );
+                } else {
+                    println!("           {created} nodes, {connections} connections");
+                }
             }
             Err(err) => {
                 failed += 1;
@@ -150,6 +178,6 @@ fn scan_all_mb_samples() {
             }
         }
     }
-    println!("{} .mb scenes: {failed} not read to the end", scenes.len());
+    println!("{} .mb scenes: {failed} not read as expected", scenes.len());
     assert_eq!(failed, 0, "{failed} of {} .mb scenes", scenes.len());
 }

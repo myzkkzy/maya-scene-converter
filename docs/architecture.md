@@ -20,6 +20,7 @@ src/
     graph.rs         Node グラフ：ノード（名前・型・親・属性・追加属性）と接続、名前・DAG パスでの検索
     attr.rs          属性パス（.wl[3].w[1] など）と値の型（.ma・.mb で共通）、長い属性名 → 短い属性名
     from_ma.rs       .ma のコマンドを Maya と同じ順番で適用して Node グラフを作る
+    from_mb.rs       .mb のチャンクを .ma のコマンドに直し、from_ma で Node グラフを作る（#22）
     model.rs         Hierarchy・Transform（ローカル・ワールド行列）・Mesh・Material（割り当て）・Units・Texture・Skeleton・Skin・Animation
   ma/
     encoding.rs      //Codeset: に従って UTF-8 に変換（ADR 0014）
@@ -29,7 +30,7 @@ src/
   mb/
     iff.rs           IFF チャンク（FOR4/FOR8、LIS4/LIS8、CAT4/CAT8）の木（#21）
     header.rs        HEAD フォーム：Maya のバージョン・単位・fileInfo・requires（#21）
-    reader.rs        チャンク → Node グラフ
+    reader.rs        チャンク → .ma のコマンド（ノード型の対応表、属性の値、MESH、接続）（#22、ADR 0022）
   build/
     dag.rs           transform 階層・ローカル行列（t, r, ro, s, sh, rp, rpt, sp, spt, ra、joint の jo・is）・ワールド行列
     mesh.rs          頂点・面・UV・法線（ハード・ソフトエッジから計算）。デフォーマーの付いたメッシュは Orig の形を使う
@@ -157,6 +158,26 @@ skinCluster で変形するメッシュに、UsdSkel の `SkelBindingAPI` を付
 - 最初のフォーム `HEAD`：`VERS`（バージョン）・`CHNG`（保存日時）・`LUNI` / `AUNI` / `TUNI`（`currentUnit` の単位）・`FINF`（fileInfo）・`PLUG`（requires）。文字列は NUL で終わる
 - 公開サンプルでは 8 バイト幅だけを確かめた。4 バイト幅は組み立てたバイト列のテストだけ
 
+### .mb のノード・属性・接続
+.mb のチャンクを .ma と同じコマンドに直し、.ma と同じ組み立てで Node グラフを作る（[ADR 0022](adr/0022-read-mb-as-ma-commands.md)）。チャンクの中身は公開されていないので、公開サンプルから読み取った書き方に従う。
+
+| チャンク | 中身 | .ma のコマンド |
+|---|---|---|
+| `HEAD` の `LUNI` / `AUNI` / `TUNI`・`FINF`・`PLUG` | 単位・fileInfo・プラグイン | `currentUnit`・`fileInfo`・`requires` |
+| ノードのフォーム（`XFRM`・`DMSH` …）と `CREA` | フラグ 1 バイト、名前、親の名前（フラグに `0x80` が無いとき）、UUID 16 バイト | `createNode <型> -n <名前> [-p <親>] [-s]` |
+| `SLCT` のフォームと `SLCT` | 既定のノードの名前（`:time1` など） | `select -ne` |
+| `DBLE`・`CMPD` / `DBL2`〜`DBL4` / `FLT2`・`FLT3` / `STR ` / `STR#` / `I32#` / `MATR` | 属性名、フラグ 1 バイト、（フラグに `0x08` があれば）要素数 4 バイト、値 | `setAttr`（数値・double3 など・float2 など・string・stringArray・Int32Array・matrix） |
+| `FLGS` | 属性名、フラグ、要素数 | `setAttr -s` |
+| `MESH` | 頂点・辺・面・UV セット | `setAttr .vt` / `.ed` / `.fc`（polyFaces）/ `.uvst` |
+| `CONS` の `CONN` の `CWFL` / `RELA` | フラグ（`0x01` が `-na`）、出力側、入力側 / 種類・ノード・プラグ | `connectAttr` / `relationship` |
+
+- ノードの型は、フォームタイプの 4 文字のコードから表で引く（`XFRM` transform、`DMSH` mesh、`JOIN` joint、`FSCL` skinCluster、`RLAM` lambert、`RTFT` file、`SHAD` shadingEngine など 29 種。`src/mb/reader.rs` の `NODE_TYPES`）。表は公開サンプルの既定のノード名から作った。表に無いコードは警告し、型の無いノード（`mb:<コード>`）にする
+- 要素ごとに値を持つ配列の属性（スキンのウェイト `.wl[0:381].w`）は、要素ごとに「件数 4 バイト +（番号 4 バイト・double）× 件数」
+- `MESH`：頂点（float の数、`x y z` の並び）、辺（int の数、`始点 | ハード, 終点` の並び。始点の最上位ビットがハードエッジ）、面（数、面を回る辺の番号。最上位ビットが逆向き、`0x40000000` が面の最後）、UV セット（名前、`u v` の並び、面の角ごとの UV 番号）。公開サンプルで 0 だった部分が 0 でなければ、その先（法線・カラーなど）は警告して読まない
+- 読まないチャンク（`ATTR`（addAttr）・`NRBC`（NURBS カーブ）・`CMP#`・`MATR` の xform・メタデータ・知らない型）は、種類ごとに件数を警告する
+- 警告の位置は `line N` の代わりに `offset 0x...`（チャンクの位置）で示す
+- 公開サンプルに無いノード型（animCurve・blinn・phong・standardSurface など）は、まだ変換されない
+
 ## CLI
 ```
 msc <入力.ma|.mb|フォルダ> [-o <出力先>] [--format usda|usdz] [--recursive]
@@ -174,7 +195,7 @@ msc <入力.ma|.mb|フォルダ> [-o <出力先>] [--format usda|usdz] [--recurs
 
 - 終了コード：成功（警告ありも含む）0、失敗 1（一括変換で 1 つでも失敗があれば 1）、引数の誤り 2（clap の既定）
 - 標準出力には書き出したファイルのパス、標準エラーには警告（`WARN`）・ログ（`-v` 以上）・エラーを出す
-- まだ対応していない入力・出力（.mb は M5、フォルダは #25、usdz は #24）は、「not implemented yet」のエラー（終了コード 1）で知らせる
+- まだ対応していない入力・出力（フォルダは #25、usdz は #24）は、「not implemented yet」のエラー（終了コード 1）で知らせる
 - ヘルプ・ログ・エラーメッセージは英語（コード内の文字列と同じ扱い）
 - 対応していないノード（NURBS・デフォーマー・コンストレイントなど）は警告して飛ばし、変換は続ける
 
