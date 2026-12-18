@@ -247,6 +247,7 @@ impl HierarchyBuilder<'_> {
             local,
             world,
             visible: scalar(node, "v").is_none_or(|v| v != 0.0),
+            inherits_transform: inherits,
             children,
             shapes,
         })
@@ -300,7 +301,7 @@ impl HierarchyBuilder<'_> {
 }
 
 /// The numbers in a `setAttr` value, if all of it is numbers.
-fn numbers(data: &AttrData) -> Option<Vec<f64>> {
+pub(crate) fn numbers(data: &AttrData) -> Option<Vec<f64>> {
     match data {
         AttrData::Tuple { values, .. } => Some(values.clone()),
         AttrData::Values(values) => values.iter().map(|v| v.as_f64()).collect(),
@@ -309,7 +310,7 @@ fn numbers(data: &AttrData) -> Option<Vec<f64>> {
 }
 
 /// The last single number set on the plain attribute `name`.
-fn scalar(node: &Node, name: &str) -> Option<f64> {
+pub(crate) fn scalar(node: &Node, name: &str) -> Option<f64> {
     node.attrs
         .iter()
         .rev()

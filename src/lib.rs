@@ -46,10 +46,12 @@ pub fn convert(input: &Path, options: &ConvertOptions) -> Result<Report> {
             );
             let mut warnings = built.warnings.clone();
             let hierarchy = build::dag::build_hierarchy(&built.graph, &mut warnings);
+            let meshes = build::mesh::build_meshes(&built.graph, &mut warnings);
             log::info!(
-                "{}: {} transforms",
+                "{}: {} transforms, {} meshes",
                 input.display(),
-                hierarchy.iter().count()
+                hierarchy.iter().count(),
+                meshes.len()
             );
             for warning in doc.warnings.iter().chain(&warnings) {
                 log::warn!("{}: {warning}", input.display());

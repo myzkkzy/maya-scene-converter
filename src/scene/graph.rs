@@ -11,7 +11,7 @@ use std::fmt;
 use super::attr::{AttrData, AttrPath, Index, Value};
 
 /// Index of a node in its [`NodeGraph`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct NodeId(pub usize);
 
 /// One `setAttr` on a node.
