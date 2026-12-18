@@ -67,23 +67,23 @@ cargo test --test samples -- --ignored --nocapture
 
 | ファイル名 | 形式 | 内容 | Maya のバージョン | 入手元 | ライセンス |
 |---|---|---|---|---|---|
-| `maya-usd/rig.anim.mb` | .mb（FOR8） | リグ（371 チャンク） | 2020 | [Autodesk/maya-usd v0.38.0](https://github.com/Autodesk/maya-usd/tree/v0.38.0/test/testSamples/switchVariants) | Apache-2.0 |
-| `maya-usd/rig.layout.mb` | .mb（FOR8） | 上と同じリグのレイアウト用（306 チャンク） | 2020 | 同上 | Apache-2.0 |
-| `MayaMbParser/sphere.mb` | .mb（FOR8） | 球（211 チャンク） | 2025 | [yamahigashi/MayaMbParser v0.4.0](https://github.com/yamahigashi/MayaMbParser/tree/v0.4.0/crates/maya-mb/tests/fixtures) | MIT |
-| `MayaMbParser/skin.mb` | .mb（FOR8） | スキン（349 チャンク、時間の単位は ntscf） | 2020 | 同上 | MIT |
-| `MayaMbParser/connected_file_owner_delete.mb` | .mb（FOR8） | file ノードのつながったシーン（313 チャンク） | 2026 | 同上 | MIT |
-| `MayaMbParser/file_owner_delete.mb` | .mb（FOR8） | file ノードのあるシーン（199 チャンク） | 2026 | 同上 | MIT |
+| `maya-usd/rig.anim.mb` | .mb（FOR8） | joint 3 本（それぞれコントローラーの transform の下）にスキンした立方体（メッシュのデータあり：8 頂点・6 面・UV 1 セット）と NURBS カーブ 3 つ（371 チャンク） | 2020 | [Autodesk/maya-usd v0.38.0](https://github.com/Autodesk/maya-usd/tree/v0.38.0/test/testSamples/switchVariants) | Apache-2.0 |
+| `maya-usd/rig.layout.mb` | .mb（FOR8） | 上と同じリグのレイアウト用。立方体は polyCube のヒストリーから作られ、形のデータは無い（306 チャンク） | 2020 | 同上 | Apache-2.0 |
+| `MayaMbParser/sphere.mb` | .mb（FOR8） | polySphere のヒストリーで作った球。形のデータは無い（211 チャンク） | 2025 | [yamahigashi/MayaMbParser v0.4.0](https://github.com/yamahigashi/MayaMbParser/tree/v0.4.0/crates/maya-mb/tests/fixtures) | MIT |
+| `MayaMbParser/skin.mb` | .mb（FOR8） | joint 4 本にスキンした polySphere の球。形のデータは無い（349 チャンク、時間の単位は ntscf） | 2020 | 同上 | MIT |
+| `MayaMbParser/connected_file_owner_delete.mb` | .mb（FOR8） | lambert と file テクスチャを付けた polyPlane 2 枚。形のデータは無い（313 チャンク） | 2026 | 同上 | MIT |
+| `MayaMbParser/file_owner_delete.mb` | .mb（FOR8） | file ノード 2 つだけのシーン（199 チャンク） | 2026 | 同上 | MIT |
 
 - `samples/public/` の下に、入手元ごとのフォルダ（`maya-usd/`・`MayaMbParser/`）を作って置く。URL のタグの `tree` を `raw` に変え、ファイル名を足したものがダウンロードの URL
 - 同じシーンの .ma が公開されているものは見つからなかった
-- 内容はファイル名と入手元の説明による。ノードの中身は [#22](https://github.com/myzkkzy/maya-scene-converter/issues/22) で Node グラフにしてから確かめる
+- 内容は、[#22](https://github.com/myzkkzy/maya-scene-converter/issues/22) で Node グラフにして確かめた。「形のデータは無い」メッシュは、.ma と同じくヒストリーを評価しないので変換されない（[ADR 0006](adr/0006-construction-history-not-evaluated.md)）
 - SHA-256：`rig.anim.mb` a3650849…、`rig.layout.mb` 4da6f75a…、`sphere.mb` 9cedb2fb…、`skin.mb` 898dc101…、`connected_file_owner_delete.mb` 69c5752a…、`file_owner_delete.mb` b193a81d…（先頭 8 桁）
 
 ```powershell
 $env:MSC_SAMPLES_DIR = "samples/public"
 cargo test --test samples scan_all_mb_samples -- --ignored --nocapture
 ```
-- .mb のチャンクを最後まで読めるかを確かめる（`tests/samples.rs` の `scan_all_mb_samples`）。読めなかったり、チャンクを飛ばしたりしたシーンがあれば失敗する
+- .mb のチャンクを最後まで読めるか、Node グラフにノードが `CREA` チャンクの数だけ・接続が `CWFL` チャンクの数だけでき、知らないノード型が無いかを確かめる（`tests/samples.rs` の `scan_all_mb_samples`）。どれかに外れたシーンがあれば失敗する
 
 ## 3. 目視の確認（Blender）
 - 変換した .usda / .usdz を Blender の「ファイル → インポート → Universal Scene Description」で読み込む

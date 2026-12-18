@@ -28,18 +28,15 @@ use std::path::{Path, PathBuf};
 /// approximated) are returned in the [`Report`]; they do not fail the
 /// conversion.
 ///
-/// Not yet supported, and reported as errors: `.mb` input (milestone M5),
-/// folder input (#25) and `.usdz` output (#24).
+/// Not yet supported, and reported as errors: folder input (#25) and `.usdz` output (#24).
 pub fn convert(input: &Path, options: &ConvertOptions) -> Result<Report> {
     let kind = InputKind::detect(input)?;
     log::debug!(
         "input: {} ({kind:?}), options: {options:?}",
         input.display()
     );
-    match kind {
-        InputKind::MayaAscii => {}
-        InputKind::MayaBinary => return Err(Error::NotImplemented(".mb input")),
-        InputKind::Directory => return Err(Error::NotImplemented("folder input")),
+    if kind == InputKind::Directory {
+        return Err(Error::NotImplemented("folder input"));
     }
     if options.format == OutputFormat::Usdz {
         return Err(Error::NotImplemented(".usdz output"));
@@ -49,21 +46,13 @@ pub fn convert(input: &Path, options: &ConvertOptions) -> Result<Report> {
         return Err(Error::OutputIsInput(output));
     }
 
-    let doc = ma::read(input).map_err(|e| e.in_file(input))?;
-    log::info!(
-        "{}: {} commands, encoding {}",
-        input.display(),
-        doc.statements.len(),
-        doc.header.encoding
-    );
-    let built = scene::from_ma(&doc);
+    let (built, mut warnings) = read_scene(input, kind)?;
     log::info!(
         "{}: {} nodes, {} connections",
         input.display(),
         built.graph.len(),
         built.graph.connections().len()
     );
-    let mut warnings = doc.warnings.clone();
     warnings.extend(built.warnings.iter().cloned());
     let units = build::units::scene_units(&built.graph, &mut warnings);
     let hierarchy = build::dag::build_hierarchy(&built.graph, &mut warnings);
@@ -123,6 +112,30 @@ pub fn convert(input: &Path, options: &ConvertOptions) -> Result<Report> {
             .map(|w| format!("{}: {w}", input.display()))
             .collect(),
     })
+}
+
+/// Reads a `.ma` or `.mb` scene into the node graph, with the reader's warnings.
+fn read_scene(input: &Path, kind: InputKind) -> Result<(scene::Built, Vec<String>)> {
+    if kind == InputKind::MayaBinary {
+        let doc = mb::read(input).map_err(|e| e.in_file(input))?;
+        let mut chunks = 0;
+        doc.iff.root.walk(&mut |_, _| chunks += 1);
+        log::info!(
+            "{}: {chunks} chunks ({:?} bytes wide), Maya {}",
+            input.display(),
+            doc.iff.width,
+            doc.header.maya_version.as_deref().unwrap_or("?")
+        );
+        return Ok((scene::from_mb(&doc), doc.warnings));
+    }
+    let doc = ma::read(input).map_err(|e| e.in_file(input))?;
+    log::info!(
+        "{}: {} commands, encoding {}",
+        input.display(),
+        doc.statements.len(),
+        doc.header.encoding
+    );
+    Ok((scene::from_ma(&doc), doc.warnings))
 }
 
 /// Where the output of `input` goes: `-o` as given, `<-o folder>/<name>.usda`
