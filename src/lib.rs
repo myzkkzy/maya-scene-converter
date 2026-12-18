@@ -70,6 +70,7 @@ pub fn convert(input: &Path, options: &ConvertOptions) -> Result<Report> {
     let mut meshes = build::mesh::build_meshes(&built.graph, &mut warnings);
     let mut materials = build::shading::assign_materials(&built.graph, &mut meshes, &mut warnings);
     let skeletons = build::skin::build_skeletons(&built.graph, &hierarchy, &meshes, &mut warnings);
+    build::skin::bind_skins(&built.graph, &skeletons, &mut meshes, &mut warnings);
     texture_files::place_textures(
         &mut materials,
         input,

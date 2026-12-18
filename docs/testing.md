@@ -26,7 +26,7 @@ Maya・Python・OpenUSD を使わずに確かめる（[ADR 0009](adr/0009-no-pyt
 | `textured_cube.ma` | `cube.ma` のキューブに、色が file テクスチャ（`textures/checker.png`、2×2 リピート）の lambert を割り当てたもの |
 | `texture_inputs.ma` | file テクスチャをシェーダーのいろいろな入力につないだ三角形 4 つ（色・透明度・ラフネス・メタリック・法線マップ・place2dTexture、警告になるもの） |
 | `textures/checker.png` | 上の 2 つが使う 64×64 のチェッカー柄の画像（Blender で作成） |
-| `two_joints_skin.ma` | グループ `character` の下の joint 2 本と、それにスキンした四角形 2 枚のメッシュ（bindPreMatrix はすべての回転が 0 の姿勢、ファイルの姿勢は joint1 を Z 30°） |
+| `two_joints_skin.ma` | グループ `character` の下の joint 2 本と、それにスキンした四角形 2 枚のメッシュ（bindPreMatrix はすべての回転が 0 の姿勢、ファイルの姿勢は joint1 を Z 30°。ウェイトは Maya と同じ `.wl[0:5].w` の形で、x = 0 が joint1、x = 2 が半々、x = 4 が joint2） |
 | `plane.ma` | 2×2 分割の平面（頂点 9・ソフトエッジ 12・四角形 4・UV 9） |
 | `uv_sets.ma` | UV セットが 2 つ（`map1`・`lightmap`）ある四角形 1 枚 |
 | `face_with_hole.ma` | 四角い穴が 1 つある面 1 枚（頂点 8・ハードエッジ 8、面積 12） |

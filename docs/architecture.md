@@ -20,7 +20,7 @@ src/
     graph.rs         Node グラフ：ノード（名前・型・親・属性・追加属性）と接続、名前・DAG パスでの検索
     attr.rs          属性パス（.wl[3].w[1] など）と値の型（.ma・.mb で共通）、長い属性名 → 短い属性名
     from_ma.rs       .ma のコマンドを Maya と同じ順番で適用して Node グラフを作る
-    model.rs         Hierarchy・Transform（ローカル・ワールド行列）・Mesh・Material（割り当て）・Units・Texture・Skeleton。今後 Skin / AnimCurve
+    model.rs         Hierarchy・Transform（ローカル・ワールド行列）・Mesh・Material（割り当て）・Units・Texture・Skeleton・Skin。今後 AnimCurve
   ma/
     encoding.rs      //Codeset: に従って UTF-8 に変換（ADR 0014）
     lexer.rs         MEL のトークン化（文字列の + 連結・( ) 囲みを含む）、文の区切り
@@ -35,7 +35,7 @@ src/
     triangulate.rs   穴のある面の三角形分割
     shading.rs       shadingEngine とオブジェクト全体・面ごとの割り当て、シェーダー → UsdPreviewSurface の値
     texture.rs       シェーダーにつながる file・place2dTexture・bump2d → テクスチャ
-    skin.rs          joint 階層 → Skeleton（bindTransforms・restTransforms）・SkelRoot の位置（ADR 0020）。今後 skinCluster のウェイト
+    skin.rs          joint 階層 → Skeleton（bindTransforms・restTransforms）・SkelRoot の位置（ADR 0020）、skinCluster のウェイト
     anim.rs          animCurve の評価と焼き込み
     units.rs         currentUnit（長さ・時間）・upAxis（top カメラの位置から。ADR 0017）
   usd/
@@ -65,7 +65,7 @@ tests/
 | lambert / blinn / phong / standardSurface / aiStandardSurface | `Material` ＋ `UsdPreviewSurface`（下の表。そのほかのシェーダーは灰色にして警告） |
 | file ＋ place2dTexture（＋ bump2d の法線マップ） | `UsdUVTexture` ＋ `UsdPrimvarReader_float2`（＋ `UsdTransform2d`）（下の「テクスチャ」） |
 | joint 階層 | ルート joint ごとに `Skeleton`（joints / bindTransforms / restTransforms）。スキンするメッシュとの共通の親を `SkelRoot` にする（ADR 0020） |
-| skinCluster | `primvars:skel:jointIndices` / `jointWeights`、`skel:geomBindTransform` |
+| skinCluster | Mesh に `SkelBindingAPI`：`skel:skeleton`、`primvars:skel:jointIndices` / `jointWeights`（vertex、elementSize＝1 頂点の最大影響数）、`primvars:skel:geomBindTransform`（`.gm`）。下の「スキン」 |
 | joint のアニメーション | `SkelAnimation`（translations / rotations / scales）をフレームごとに |
 | ほかの transform のアニメーション | `xformOp` の timeSamples をフレームごとに |
 | currentUnit linear | `metersPerUnit`（cm → 0.01）。値は変換しない |
@@ -117,6 +117,17 @@ tests/
 - **ファイルのパス**：出力先からの相対パスにする。`--copy-textures` では出力先の `textures/` にコピーする（ADR 0019）
 - **対応しないもの（警告して入力の値を使う）**：file 以外のテクスチャ（ramp・checker・layeredTexture など）、bump2d の高さのバンプ（`bumpInterp` = 0）とオブジェクト空間の法線マップ、bump2d 以外の `normalCamera`。UDIM（`uvTilingMode`）は警告して、ファイル名のまま書く
 
+
+### スキン
+
+skinCluster で変形するメッシュに、UsdSkel の `SkelBindingAPI` を付ける。
+
+- **影響ジョイント**：skinCluster の `matrix[i]` につながるノードが、ウェイトの `i` 番目の影響。メッシュは、影響をいちばん多く含む Skeleton に関連付ける（`rel skel:skeleton`）。その Skeleton に無い影響（別の Skeleton の joint、joint 以外の transform）のウェイトは捨てて警告する
+- **ウェイト**：`weightList[v].weights[i]`。Maya は `.wl[0:n].w` に「点ごとにウェイトの数、続けて `影響の番号 ウェイト` の組」の形で書く（`.wl[v].w[i]` の形も読む）
+- **`jointIndices` / `jointWeights`**：`interpolation = "vertex"`、`elementSize` はメッシュの中で 1 頂点がもつ影響の数の最大。点ごとにウェイトの大きい順に並べ、足りない分は番号 0・ウェイト 0 で埋める。番号は Skeleton の `joints` の順（`skel:joints` は書かない）
+- **正規化**：点ごとに合計が 1 になるように割る（Maya の `normalizeWeights` の設定によらない）。ウェイトの無い点はルート joint に付けて警告する
+- **`geomBindTransform`**：skinCluster の `geomMatrix`（バインドしたときのメッシュのワールド行列）
+- メッシュの形は、変形前の Orig メッシュ（ADR 0006）。2 つ以上の skinCluster が重なるときは、メッシュに近いものだけを使って警告する
 
 
 ## CLI

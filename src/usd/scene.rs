@@ -15,15 +15,16 @@
 //!   `GeomSubset`s (family `materialBind`).
 //! - Prim names are made valid and unique among siblings (ADR 0015).
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use glam::{DMat4, DVec3};
 
-use super::layer::{Attribute, Layer, Metadata, Prim, Relationship, Value};
+use super::layer::{Attribute, Layer, ListOp, Metadata, Prim, Property, Relationship, Value};
 use super::name::NameRegistry;
 use crate::scene::graph::NodeId;
 use crate::scene::model::{
-    Hierarchy, Joint, Material, MaterialBinding, Mesh, Skeleton, Surface, Texture, Transform,
+    Hierarchy, Joint, Material, MaterialBinding, Mesh, Skeleton, Skin, Surface, Texture, Transform,
     TransformKind, Units, UvTransform, usd_rows,
 };
 
@@ -44,6 +45,9 @@ struct Context<'a> {
     skeletons: HashMap<NodeId, &'a Skeleton>,
     /// Transforms written as `SkelRoot` (none inside another).
     skel_roots: HashSet<NodeId>,
+    /// Root joint -> path of its `Skeleton` prim, filled while the prims
+    /// are built.
+    skeleton_paths: RefCell<HashMap<NodeId, String>>,
 }
 
 /// A prim at the top of the layer.
@@ -69,6 +73,7 @@ pub fn scene_layer(
         material_names: HashMap::new(),
         skeletons: skeletons.iter().map(|s| (s.root, s)).collect(),
         skel_roots: HashSet::new(),
+        skeleton_paths: RefCell::new(HashMap::new()),
     };
     let roots: Vec<&Transform> = hierarchy
         .roots
@@ -142,21 +147,26 @@ pub fn scene_layer(
         .iter()
         .zip(top_names)
         .map(|(top, name)| match top {
-            Top::Transform(t) => transform_prim(t, name, &ctx, reserve),
+            Top::Transform(t) => transform_prim(t, name, &ctx, reserve, ""),
             Top::SkelRoot(ts) => {
                 let mut child_names = NameRegistry::new();
                 if let Some(reserved) = reserve {
                     child_names.unique(reserved);
                 }
+                let path = format!("/{name}");
                 let mut prim = Prim::new("SkelRoot", name);
                 prim.children = ts
                     .iter()
-                    .map(|t| transform_prim(t, child_names.unique(&t.name), &ctx, None))
+                    .map(|t| transform_prim(t, child_names.unique(&t.name), &ctx, None, &path))
                     .collect();
                 prim
             }
         })
         .collect();
+    let skeleton_paths = ctx.skeleton_paths.take();
+    for prim in &mut root_prims {
+        resolve_skeleton_targets(prim, &skeleton_paths);
+    }
     if !materials.is_empty() {
         match top_looks {
             Some(name) => {
@@ -222,9 +232,19 @@ fn has_content(t: &Transform, ctx: &Context) -> bool {
 /// The `Xform` (or `SkelRoot`, or `Skeleton` for a root joint) for `t`,
 /// which must have content ([`has_content`]). `reserve` is a child name to
 /// keep free (for the `Looks` scope).
-fn transform_prim(t: &Transform, name: String, ctx: &Context, reserve: Option<&str>) -> Prim {
+fn transform_prim(
+    t: &Transform,
+    name: String,
+    ctx: &Context,
+    reserve: Option<&str>,
+    parent_path: &str,
+) -> Prim {
+    let path = format!("{parent_path}/{name}");
     if let Some(skeleton) = ctx.skeletons.get(&t.node) {
-        return skeleton_prim(t, name, skeleton, ctx);
+        ctx.skeleton_paths
+            .borrow_mut()
+            .insert(skeleton.root, path.clone());
+        return skeleton_prim(t, name, &path, skeleton, ctx);
     }
     let mut child_names = NameRegistry::new();
     if let Some(reserved) = reserve {
@@ -248,7 +268,7 @@ fn transform_prim(t: &Transform, name: String, ctx: &Context, reserve: Option<&s
         t.children
             .iter()
             .filter(|c| has_content(c, ctx))
-            .map(|c| transform_prim(c, child_names.unique(&c.name), ctx, None)),
+            .map(|c| transform_prim(c, child_names.unique(&c.name), ctx, None, &path)),
     );
 
     let mut op_order = vec!["xformOp:transform".to_string()];
@@ -278,7 +298,13 @@ fn transform_prim(t: &Transform, name: String, ctx: &Context, reserve: Option<&s
 /// The `Skeleton` for the root joint `t` (ADR 0020). It takes the root
 /// joint's place, so it has no transform of its own; the joints'
 /// `restTransforms` start from the root joint's local matrix.
-fn skeleton_prim(t: &Transform, name: String, skeleton: &Skeleton, ctx: &Context) -> Prim {
+fn skeleton_prim(
+    t: &Transform,
+    name: String,
+    path: &str,
+    skeleton: &Skeleton,
+    ctx: &Context,
+) -> Prim {
     // Joint paths: sanitized names, unique among the joint's siblings.
     let mut registries: HashMap<Option<usize>, NameRegistry> = HashMap::new();
     let mut tokens: Vec<String> = Vec::with_capacity(skeleton.joints.len());
@@ -339,6 +365,7 @@ fn skeleton_prim(t: &Transform, name: String, skeleton: &Skeleton, ctx: &Context
                     child_names.unique(&child.name),
                     ctx,
                     None,
+                    path,
                 ));
             }
         }
@@ -526,13 +553,93 @@ fn uv_texture(name: &str, texture: &Texture, st: &str) -> Prim {
     .with_attribute(Attribute::declare(format!("outputs:{output}"), output_type))
 }
 
+/// Adds `schema` to the prim's `prepend apiSchemas`.
+fn with_api_schema(mut prim: Prim, schema: &str) -> Prim {
+    let existing = prim
+        .metadata
+        .iter_mut()
+        .find(|m| m.key == "apiSchemas" && m.op == Some(ListOp::Prepend));
+    match existing {
+        Some(Metadata {
+            value: Value::TokenArray(schemas),
+            ..
+        }) => {
+            schemas.push(schema.to_string());
+            prim
+        }
+        _ => prim.with_metadata(Metadata::prepend(
+            "apiSchemas",
+            Value::TokenArray(vec![schema.to_string()]),
+        )),
+    }
+}
+
+/// Stands for the path of the skeleton of root joint `root` until the
+/// prims are built ([`resolve_skeleton_targets`]).
+fn skeleton_placeholder(root: NodeId) -> String {
+    format!("<skeleton of {root:?}>")
+}
+
+/// Replaces the [`skeleton_placeholder`]s in `prim` and below with the
+/// skeletons' paths.
+fn resolve_skeleton_targets(prim: &mut Prim, paths: &HashMap<NodeId, String>) {
+    let relationships = prim.properties.iter_mut().filter_map(|p| match p {
+        Property::Relationship(r) => Some(r),
+        Property::Attribute(_) => None,
+    });
+    for relationship in relationships {
+        for target in &mut relationship.targets {
+            if let Some(path) = paths
+                .iter()
+                .find(|(root, _)| *target == skeleton_placeholder(**root))
+                .map(|(_, path)| path)
+            {
+                target.clone_from(path);
+            }
+        }
+    }
+    for child in &mut prim.children {
+        resolve_skeleton_targets(child, paths);
+    }
+}
+
+/// UsdSkel's `SkelBindingAPI` on a skinned mesh: the skeleton, the joint
+/// influences of each point and the mesh's world matrix at bind time.
+fn bind_skin(prim: Prim, skin: &Skin) -> Prim {
+    let primvar = |name: &str, type_name: &str, value: Value| {
+        Attribute::new(format!("primvars:skel:{name}"), type_name, value)
+            .with_metadata(Metadata::new(
+                "elementSize",
+                Value::Int(skin.element_size as i64),
+            ))
+            .interpolation("vertex")
+    };
+    with_api_schema(prim, "SkelBindingAPI")
+        .with_attribute(Attribute::new(
+            "primvars:skel:geomBindTransform",
+            "matrix4d",
+            Value::Matrix4d(usd_rows(&skin.geom_bind)),
+        ))
+        .with_attribute(primvar(
+            "jointIndices",
+            "int[]",
+            Value::IntArray(skin.joint_indices.iter().map(|&j| i64::from(j)).collect()),
+        ))
+        .with_attribute(primvar(
+            "jointWeights",
+            "float[]",
+            Value::FloatArray(skin.joint_weights.iter().map(|&w| w as f32).collect()),
+        ))
+        .with_relationship(Relationship::new(
+            "skel:skeleton",
+            skeleton_placeholder(skin.skeleton),
+        ))
+}
+
 /// Adds `MaterialBindingAPI` and `material:binding` to `prim`.
 fn bind(prim: Prim, path: &str) -> Prim {
-    prim.with_metadata(Metadata::prepend(
-        "apiSchemas",
-        Value::TokenArray(vec!["MaterialBindingAPI".into()]),
-    ))
-    .with_relationship(Relationship::new("material:binding", path))
+    with_api_schema(prim, "MaterialBindingAPI")
+        .with_relationship(Relationship::new("material:binding", path))
 }
 
 /// Binds the materials of `binding` on the mesh `prim`.
@@ -658,6 +765,9 @@ fn mesh_prim(mesh: &Mesh, name: String, binding: Option<&MaterialBinding>, ctx: 
     );
     if !mesh.visible {
         prim = prim.with_attribute(invisible());
+    }
+    if let Some(skin) = &mesh.skin {
+        prim = bind_skin(prim, skin);
     }
     match binding {
         Some(binding) => bind_materials(prim, binding, ctx),

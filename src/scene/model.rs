@@ -97,6 +97,8 @@ pub struct Mesh {
     pub materials: Vec<MaterialBinding>,
     /// The skinCluster in the mesh's deformer chain, if any.
     pub skin_cluster: Option<NodeId>,
+    /// Skin weights from the skinCluster (filled by `build::skin`).
+    pub skin: Option<Skin>,
 }
 
 /// The materials (shading engines) one instance of a mesh uses.
@@ -377,4 +379,20 @@ pub struct Joint {
     pub bind: DMat4,
     /// Local matrix, relative to the parent joint (`restTransforms`).
     pub rest: DMat4,
+}
+
+/// A mesh's skinning to one [`Skeleton`] (UsdSkel `SkelBindingAPI`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Skin {
+    /// The root joint of the skeleton ([`Skeleton::root`]).
+    pub skeleton: NodeId,
+    /// Influences per point: `joint_indices` and `joint_weights` hold this
+    /// many entries for each point.
+    pub element_size: usize,
+    /// Indices into [`Skeleton::joints`], `element_size` per point.
+    pub joint_indices: Vec<u32>,
+    /// Weights, `element_size` per point, summing to 1 for each point.
+    pub joint_weights: Vec<f64>,
+    /// The mesh's world matrix at bind time (`geomMatrix`).
+    pub geom_bind: DMat4,
 }
