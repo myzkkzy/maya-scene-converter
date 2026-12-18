@@ -1,31 +1,90 @@
-//! The model (hierarchy and meshes) as a USD [`Layer`].
+//! The model (hierarchy, meshes, materials) as a USD [`Layer`].
 //!
 //! - Each transform becomes an `Xform` with one `xformOp:transform` matrix
 //!   (its local matrix). Only transforms with a mesh somewhere below them
 //!   are written.
 //! - Each mesh becomes a `Mesh` prim under its transform. A mesh instanced
 //!   under several transforms is written under each of them.
+//! - Materials become `Material` prims in a `Looks` scope: under the root
+//!   prim when there is one, at the top otherwise (ADR 0018). A mesh binds
+//!   its material with `material:binding`; materials of some faces go on
+//!   `GeomSubset`s (family `materialBind`).
 //! - Prim names are made valid and unique among siblings (ADR 0015).
 
 use std::collections::HashMap;
 
 use glam::DVec3;
 
-use super::layer::{Attribute, Layer, Prim, Value};
+use super::layer::{Attribute, Layer, Metadata, Prim, Relationship, Value};
 use super::name::NameRegistry;
 use crate::scene::graph::NodeId;
-use crate::scene::model::{Hierarchy, Mesh, Transform, Units, usd_rows};
+use crate::scene::model::{Hierarchy, Material, MaterialBinding, Mesh, Transform, Units, usd_rows};
 
-/// Builds the layer for `hierarchy` and `meshes`. The layer metadata
-/// (units, up axis) is set with [`set_units`].
-pub fn scene_layer(hierarchy: &Hierarchy, meshes: &[Mesh]) -> Layer {
-    let by_node: HashMap<NodeId, &Mesh> = meshes.iter().map(|m| (m.node, m)).collect();
-    let mut names = NameRegistry::new();
-    let root_prims: Vec<Prim> = hierarchy
+/// Name of the scope that holds the materials.
+const LOOKS: &str = "Looks";
+
+/// What the prim builders look up.
+struct Context<'a> {
+    meshes: HashMap<NodeId, &'a Mesh>,
+    /// shadingEngine -> path of its `Material` prim.
+    material_paths: HashMap<NodeId, String>,
+    material_names: HashMap<NodeId, String>,
+}
+
+/// Builds the layer for `hierarchy`, `meshes` and the `materials` they use.
+/// The layer metadata (units, up axis) is set with [`set_units`].
+pub fn scene_layer(hierarchy: &Hierarchy, meshes: &[Mesh], materials: &[Material]) -> Layer {
+    let mut ctx = Context {
+        meshes: meshes.iter().map(|m| (m.node, m)).collect(),
+        material_paths: HashMap::new(),
+        material_names: HashMap::new(),
+    };
+    let roots: Vec<&Transform> = hierarchy
         .roots
         .iter()
-        .filter_map(|t| transform_prim(t, &by_node, &mut names))
+        .filter(|t| has_mesh(t, &ctx))
         .collect();
+
+    // Names of the root prims, and where the materials go.
+    let mut names = NameRegistry::new();
+    let single_root = roots.len() == 1;
+    let top_looks = (!single_root && !materials.is_empty()).then(|| names.unique(LOOKS));
+    let root_names: Vec<String> = roots.iter().map(|t| names.unique(&t.name)).collect();
+    let looks_path = match &top_looks {
+        Some(name) => format!("/{name}"),
+        None => format!("/{}/{LOOKS}", root_names.first().map_or("", String::as_str)),
+    };
+    let mut material_names = NameRegistry::new();
+    let mut looks = Prim::new("Scope", LOOKS);
+    for m in materials {
+        let name = material_names.unique(&m.name);
+        ctx.material_paths
+            .insert(m.engine, format!("{looks_path}/{name}"));
+        ctx.material_names.insert(m.engine, name.clone());
+        looks.children.push(Prim::new("Material", name));
+    }
+
+    let mut root_prims: Vec<Prim> = roots
+        .iter()
+        .zip(root_names)
+        .map(|(t, name)| {
+            let reserve = (single_root && !materials.is_empty()).then_some(LOOKS);
+            transform_prim(t, name, &ctx, reserve)
+        })
+        .collect();
+    if !materials.is_empty() {
+        match top_looks {
+            Some(name) => {
+                looks.name = name;
+                root_prims.push(looks);
+            }
+            None => {
+                if let Some(root) = root_prims.first_mut() {
+                    root.children.push(looks);
+                }
+            }
+        }
+    }
     Layer {
         default_prim: match root_prims.as_slice() {
             [only] => Some(only.name.clone()),
@@ -45,32 +104,45 @@ pub fn set_units(layer: &mut Layer, units: &Units) {
     layer.frames_per_second = Some(units.frames_per_second);
 }
 
-fn transform_prim(
-    t: &Transform,
-    meshes: &HashMap<NodeId, &Mesh>,
-    names: &mut NameRegistry,
-) -> Option<Prim> {
+/// Whether a mesh is written somewhere below `t`.
+fn has_mesh(t: &Transform, ctx: &Context) -> bool {
+    t.shapes.iter().any(|id| ctx.meshes.contains_key(id))
+        || t.children.iter().any(|c| has_mesh(c, ctx))
+}
+
+/// The `Xform` for `t`, which must have a mesh below it. `reserve` is a
+/// child name to keep free (for the `Looks` scope).
+fn transform_prim(t: &Transform, name: String, ctx: &Context, reserve: Option<&str>) -> Prim {
     let mut child_names = NameRegistry::new();
+    if let Some(reserved) = reserve {
+        child_names.unique(reserved);
+    }
     let mut children: Vec<Prim> = t
         .shapes
         .iter()
-        .filter_map(|id| meshes.get(id))
-        .map(|m| mesh_prim(m, child_names.unique(&m.name)))
+        .filter_map(|id| ctx.meshes.get(id))
+        .map(|m| {
+            let instance = m.parents.iter().position(|&p| p == t.node).unwrap_or(0);
+            mesh_prim(
+                m,
+                child_names.unique(&m.name),
+                m.materials.get(instance),
+                ctx,
+            )
+        })
         .collect();
     children.extend(
         t.children
             .iter()
-            .filter_map(|c| transform_prim(c, meshes, &mut child_names)),
+            .filter(|c| has_mesh(c, ctx))
+            .map(|c| transform_prim(c, child_names.unique(&c.name), ctx, None)),
     );
-    if children.is_empty() {
-        return None;
-    }
 
     let mut op_order = vec!["xformOp:transform".to_string()];
     if !t.inherits_transform {
         op_order.insert(0, "!resetXformStack!".into());
     }
-    let mut prim = Prim::new("Xform", names.unique(&t.name)).with_attribute(Attribute::new(
+    let mut prim = Prim::new("Xform", name).with_attribute(Attribute::new(
         "xformOp:transform",
         "matrix4d",
         Value::Matrix4d(usd_rows(&t.local)),
@@ -82,7 +154,61 @@ fn transform_prim(
         prim = prim.with_attribute(invisible());
     }
     prim.children = children;
-    Some(prim)
+    prim
+}
+
+/// Adds `MaterialBindingAPI` and `material:binding` to `prim`.
+fn bind(prim: Prim, path: &str) -> Prim {
+    prim.with_metadata(Metadata::prepend(
+        "apiSchemas",
+        Value::TokenArray(vec!["MaterialBindingAPI".into()]),
+    ))
+    .with_relationship(Relationship::new("material:binding", path))
+}
+
+/// Binds the materials of `binding` on the mesh `prim`.
+fn bind_materials(mut prim: Prim, binding: &MaterialBinding, ctx: &Context) -> Prim {
+    if let Some(path) = binding.whole.and_then(|e| ctx.material_paths.get(&e)) {
+        prim = bind(prim, path);
+    }
+    if binding.face_groups.is_empty() {
+        return prim;
+    }
+    prim = prim.with_attribute(
+        Attribute::new(
+            "subsetFamily:materialBind:familyType",
+            "token",
+            Value::Token("nonOverlapping".into()),
+        )
+        .uniform(),
+    );
+    let mut names = NameRegistry::new();
+    for child in &prim.children {
+        names.unique(&child.name);
+    }
+    for group in &binding.face_groups {
+        let (Some(path), Some(name)) = (
+            ctx.material_paths.get(&group.engine),
+            ctx.material_names.get(&group.engine),
+        ) else {
+            continue;
+        };
+        let subset = Prim::new("GeomSubset", names.unique(name))
+            .with_attribute(
+                Attribute::new("elementType", "token", Value::Token("face".into())).uniform(),
+            )
+            .with_attribute(
+                Attribute::new("familyName", "token", Value::Token("materialBind".into()))
+                    .uniform(),
+            )
+            .with_attribute(Attribute::new(
+                "indices",
+                "int[]",
+                Value::IntArray(group.faces.iter().map(|&f| i64::from(f)).collect()),
+            ));
+        prim.children.push(bind(subset, path));
+    }
+    prim
 }
 
 fn invisible() -> Attribute {
@@ -93,7 +219,7 @@ fn f3(v: DVec3) -> [f32; 3] {
     [v.x as f32, v.y as f32, v.z as f32]
 }
 
-fn mesh_prim(mesh: &Mesh, name: String) -> Prim {
+fn mesh_prim(mesh: &Mesh, name: String, binding: Option<&MaterialBinding>, ctx: &Context) -> Prim {
     let ints = |v: &[u32]| Value::IntArray(v.iter().map(|&i| i64::from(i)).collect());
     let (lo, hi) = mesh.points.iter().fold(
         (DVec3::splat(f64::MAX), DVec3::splat(f64::MIN)),
@@ -164,13 +290,16 @@ fn mesh_prim(mesh: &Mesh, name: String) -> Prim {
     if !mesh.visible {
         prim = prim.with_attribute(invisible());
     }
-    prim
+    match binding {
+        Some(binding) => bind_materials(prim, binding, ctx),
+        None => prim,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::build::{dag, mesh};
+    use crate::build::{dag, mesh, shading};
     use crate::ma;
     use crate::scene;
     use crate::usd::writer::to_usda;
@@ -179,9 +308,10 @@ mod tests {
         let built = scene::from_ma(&ma::parse(text.as_bytes()).unwrap());
         let mut warnings = Vec::new();
         let h = dag::build_hierarchy(&built.graph, &mut warnings);
-        let meshes = mesh::build_meshes(&built.graph, &mut warnings);
+        let mut meshes = mesh::build_meshes(&built.graph, &mut warnings);
+        let materials = shading::assign_materials(&built.graph, &mut meshes, &mut warnings);
         assert!(warnings.is_empty(), "{warnings:?}");
-        to_usda(&scene_layer(&h, &meshes))
+        to_usda(&scene_layer(&h, &meshes, &materials))
     }
 
     const TRIANGLE: &str = r#"createNode transform -n "grp";
@@ -264,13 +394,60 @@ def Xform "grp"
         let mut copy = meshes[0].clone();
         copy.node = built.graph.find("s2").unwrap();
         meshes.push(copy);
-        let layer = scene_layer(&h, &meshes);
+        let layer = scene_layer(&h, &meshes, &[]);
         let names: Vec<&str> = layer.root_prims[0]
             .children
             .iter()
             .map(|p| p.name.as_str())
             .collect();
         assert_eq!(names, ["ns_tri", "ns_tri_1"]);
+    }
+
+    /// A triangle mesh under the root transform `root`, bound to `mat`.
+    fn bound_triangle(root: &str, child: &str) -> String {
+        format!(
+            r#"createNode transform -n "{root}";
+createNode transform -n "{child}" -p "{root}";
+createNode mesh -n "{child}Shape" -p "{child}";
+	setAttr -s 3 ".vt[0:2]" 0 0 0 1 0 0 0 0 -1;
+	setAttr -s 3 ".ed[0:2]" 0 1 0 1 2 0 2 0 0;
+	setAttr ".fc[0]" -type "polyFaces"
+		f 3 0 1 2;
+connectAttr "{child}Shape.iog" "matSG.dsm" -na;
+"#
+        )
+    }
+
+    const MATERIAL: &str = "createNode lambert -n \"mat\";\ncreateNode shadingEngine -n \"matSG\";\nconnectAttr \"mat.oc\" \"matSG.ss\";\n";
+
+    #[test]
+    fn looks_goes_under_the_single_root() {
+        // A transform named `Looks` gives way to the scope.
+        let out = usda(&(MATERIAL.to_string() + &bound_triangle("grp", "Looks")));
+        assert!(out.contains("defaultPrim = \"grp\""), "{out}");
+        assert!(out.contains("def Xform \"Looks_1\""), "{out}");
+        assert!(
+            out.contains("rel material:binding = </grp/Looks/mat>"),
+            "{out}"
+        );
+        assert!(
+            out.contains("    def Scope \"Looks\"\n    {\n        def Material \"mat\""),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn looks_goes_to_the_top_with_several_roots() {
+        let out =
+            usda(&(MATERIAL.to_string() + &bound_triangle("a", "t1") + &bound_triangle("b", "t2")));
+        assert!(!out.contains("defaultPrim"), "{out}");
+        assert!(out.contains("rel material:binding = </Looks/mat>"), "{out}");
+        assert!(
+            out.contains("\ndef Scope \"Looks\"\n{\n    def Material \"mat\""),
+            "{out}"
+        );
+        // One material for both meshes.
+        assert_eq!(out.matches("def Material").count(), 1);
     }
 
     #[test]

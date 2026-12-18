@@ -16,6 +16,7 @@ fn fixtures_exist() {
         .collect();
     for expected in [
         "cube.ma",
+        "cube_two_materials.ma",
         "empty.ma",
         "face_with_hole.ma",
         "plane.ma",
