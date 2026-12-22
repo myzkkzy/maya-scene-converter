@@ -366,6 +366,22 @@ fn set_attr(mut flags: Vec<Flag>, positional: Vec<Value>) -> std::result::Result
     })
 }
 
+/// Parses `rest`, a `setAttr` command without its name and attribute
+/// (` -type "double3" 1 2 3`), as reference edits hold it.
+pub(crate) fn set_attr_from(rest: &str) -> Result<SetAttr> {
+    let raw = super::lexer::statements(&format!("setAttr \".x\" {rest};"))?;
+    match parse_statements(raw, &mut Vec::new())?.pop() {
+        Some(Statement {
+            command: Command::SetAttr(set),
+            ..
+        }) => Ok(set),
+        _ => Err(Error::Parse {
+            line: 1,
+            message: format!("bad setAttr value {rest:?}"),
+        }),
+    }
+}
+
 /// Removes a one-argument flag and returns its last value.
 fn take_flag(flags: &mut Vec<Flag>, key: &str) -> Option<Value> {
     let mut found = None;

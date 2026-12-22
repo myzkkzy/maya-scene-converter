@@ -32,6 +32,8 @@ Maya・Python・OpenUSD を使わずに確かめる（[ADR 0009](adr/0009-no-pyt
 | `plane.ma` | 2×2 分割の平面（頂点 9・ソフトエッジ 12・四角形 4・UV 9） |
 | `uv_sets.ma` | UV セットが 2 つ（`map1`・`lightmap`）ある四角形 1 枚 |
 | `face_with_hole.ma` | 四角い穴が 1 つある面 1 枚（頂点 8・ハードエッジ 8、面積 12） |
+| `reference_prop.ma` | 参照される側。グループ `prop` の下の四角形 1 枚と、赤い lambert |
+| `reference_scene.ma` | `reference_prop.ma` を 2 回参照するシーン。`a` は編集で移動、`b` はシーンのグループの下に移し、シーンのカーブで動かし、青い lambert に差し替える |
 
 ### fixture の書き方
 - 1 行目は `//Maya ASCII <版> scene`、`//Name: <ファイル名>`、`//Codeset: 65001`（UTF-8）とし、手書きであることをコメントに書く

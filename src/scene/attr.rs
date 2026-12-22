@@ -249,6 +249,7 @@ pub fn short_name(name: &str) -> &str {
         "objectGroups" => "og",
         "objectGrpCompList" => "gcl",
         "dagSetMembers" => "dsm",
+        "placeHolderList" => "phl",
         "worldMatrix" => "wm",
         "worldInverseMatrix" => "wim",
         "parentMatrix" => "pm",
