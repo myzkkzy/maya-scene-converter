@@ -189,7 +189,7 @@ msc <入力.ma|.mb|フォルダ> [-o <出力先>] [--format usda|usdz] [--recurs
 | `--format` | `usda`（既定）か `usdz`。usdz は `<出力名>.usda` とテクスチャ（`textures/<名前>`）を 1 つにまとめる（ADR 0023） | [#24](https://github.com/myzkkzy/maya-scene-converter/issues/24) |
 | `--recursive` | フォルダの中のサブフォルダも変換 | [#25](https://github.com/myzkkzy/maya-scene-converter/issues/25) |
 | `--frame-range` | 焼き込むフレーム範囲。省略時は再生範囲 | [#20](https://github.com/myzkkzy/maya-scene-converter/issues/20) |
-| `--no-anim` / `--no-skin` | アニメーション・スキンを出力しない | [#20](https://github.com/myzkkzy/maya-scene-converter/issues/20) / [#17](https://github.com/myzkkzy/maya-scene-converter/issues/17) |
+| `--no-anim` / `--no-skin` | アニメーション・スキンを出力しない。`--no-skin` では Skeleton とウェイトを書かず、メッシュは変形前の形になる。joint は、下にメッシュがあるものだけ `Xform` として書く | [#20](https://github.com/myzkkzy/maya-scene-converter/issues/20) / [#17](https://github.com/myzkkzy/maya-scene-converter/issues/17) |
 | `--copy-textures` | テクスチャを出力先の `textures/` にコピーし、`./textures/<名前>` で参照（ADR 0019）。usdz では無視 | [#15](https://github.com/myzkkzy/maya-scene-converter/issues/15) |
 | `-v` | 詳しいログ | [#12](https://github.com/myzkkzy/maya-scene-converter/issues/12) |
 
