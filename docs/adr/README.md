@@ -48,7 +48,7 @@
 | [0016](0016-claude-merges-with-permission.md) | ユーザーが許可した PR は Claude がマージする | 採用 |
 | [0017](0017-units-and-up-axis.md) | 単位はメタデータで伝え、upAxis は top カメラの位置から決める | 採用 |
 | [0018](0018-material-prims-in-looks-scope.md) | マテリアルは Looks スコープに置き、シェーダーの名前を付ける | 採用 |
-| [0019](0019-texture-paths.md) | テクスチャは出力先からの相対パスで参照し、コピーは出力先の textures/ に置く | 採用 |
+| [0019](0019-texture-paths.md) | テクスチャは出力先からの相対パスで参照し、コピーは出力先の textures/ に置く | 採用（ファイルの探し方は ADR 0028 で置き換え） |
 | [0020](0020-skeleton-per-root-joint.md) | ルート joint ごとに Skeleton を作り、スキンするメッシュとの共通の親を SkelRoot にする | 採用 |
 | [0021](0021-anim-curve-evaluation.md) | animCurve の評価は AnimX の計算式に従い、公開されていない接線は推測で求める | 採用 |
 | [0022](0022-read-mb-as-ma-commands.md) | .mb は .ma と同じコマンドに直して読み、ノード型と値の書き方は公開サンプルから推測する | 採用 |
@@ -57,4 +57,4 @@
 | [0025](0025-mit-license.md) | ライセンスを MIT にする | 採用 |
 | [0026](0026-release-by-tag.md) | リリースは Cargo.toml と同じ版のタグで行い、リリースノートはコミットから作る | 採用 |
 | [0027](0027-damaged-scenes.md) | 壊れたシーンでも必ず終わり、正しい USD だけを書く | 採用 |
-| [0028](0028-find-files-of-other-computers.md) | 別の PC のパスは、後ろの部分が長く一致するファイルを探す | 提案 |
+| [0028](0028-find-files-of-other-computers.md) | 別の PC のパスは、後ろの部分が長く一致するファイルを探す | 採用 |
