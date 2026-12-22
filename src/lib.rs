@@ -19,16 +19,18 @@ pub use report::Report;
 
 use std::path::{Path, PathBuf};
 
+use texture_files::{Packaged, Placement};
+
 /// Converts the scene at `input` to USD and writes it (docs/architecture.md).
 ///
 /// The output goes to [`ConvertOptions::output`]: a file path, or a folder
-/// to write `<input name>.usda` into. Without it, the output is written next
+/// to write `<input name>.usda` (or `.usdz`) into. Without it, the output is written next
 /// to the input with the extension replaced. Missing folders of the output
 /// path are created. Warnings (things skipped or
 /// approximated) are returned in the [`Report`]; they do not fail the
 /// conversion.
 ///
-/// Not yet supported, and reported as errors: folder input (#25) and `.usdz` output (#24).
+/// Not yet supported, and reported as errors: folder input (#25).
 pub fn convert(input: &Path, options: &ConvertOptions) -> Result<Report> {
     let kind = InputKind::detect(input)?;
     log::debug!(
@@ -38,10 +40,8 @@ pub fn convert(input: &Path, options: &ConvertOptions) -> Result<Report> {
     if kind == InputKind::Directory {
         return Err(Error::NotImplemented("folder input"));
     }
-    if options.format == OutputFormat::Usdz {
-        return Err(Error::NotImplemented(".usdz output"));
-    }
     let output = output_path(input, options);
+    check_extension(&output, options.format)?;
     if same_file(input, &output) {
         return Err(Error::OutputIsInput(output));
     }
@@ -60,13 +60,16 @@ pub fn convert(input: &Path, options: &ConvertOptions) -> Result<Report> {
     let mut materials = build::shading::assign_materials(&built.graph, &mut meshes, &mut warnings);
     let skeletons = build::skin::build_skeletons(&built.graph, &hierarchy, &meshes, &mut warnings);
     build::skin::bind_skins(&built.graph, &skeletons, &mut meshes, &mut warnings);
-    texture_files::place_textures(
-        &mut materials,
-        input,
-        &output,
-        options.copy_textures,
-        &mut warnings,
-    )?;
+    let placement = match options.format {
+        OutputFormat::Usdz => Placement::Package,
+        OutputFormat::Usda if options.copy_textures => Placement::Copy,
+        OutputFormat::Usda => Placement::Reference,
+    };
+    if options.copy_textures && placement == Placement::Package {
+        warnings.push("--copy-textures has no effect: .usdz files contain their textures".into());
+    }
+    let packaged =
+        texture_files::place_textures(&mut materials, input, &output, placement, &mut warnings)?;
     log::info!(
         "{}: {} transforms, {} meshes, {} materials, {} skeletons, {} m per unit, {} fps, {:?} up",
         input.display(),
@@ -102,7 +105,10 @@ pub fn convert(input: &Path, options: &ConvertOptions) -> Result<Report> {
             source,
         })?;
     }
-    usd::write_file(&output, &layer)?;
+    match options.format {
+        OutputFormat::Usda => usd::write_file(&output, &layer)?,
+        OutputFormat::Usdz => write_package(&output, &layer, &packaged)?,
+    }
     log::info!("wrote {}", output.display());
 
     Ok(Report {
@@ -112,6 +118,41 @@ pub fn convert(input: &Path, options: &ConvertOptions) -> Result<Report> {
             .map(|w| format!("{}: {w}", input.display()))
             .collect(),
     })
+}
+
+/// Writes `layer` and the textures it uses to one `.usdz` file (ADR 0023).
+fn write_package(output: &Path, layer: &usd::Layer, textures: &[Packaged]) -> Result<()> {
+    let stem = output.file_stem().unwrap_or_default().to_string_lossy();
+    let mut entries = vec![usd::usdz::Entry {
+        name: format!("{stem}.usda"),
+        data: usd::to_usda(layer).into_bytes(),
+    }];
+    for texture in textures {
+        let data = std::fs::read(&texture.source).map_err(|source| Error::Io {
+            path: texture.source.clone(),
+            source,
+        })?;
+        entries.push(usd::usdz::Entry {
+            name: texture.name.clone(),
+            data,
+        });
+    }
+    usd::usdz::write_file(output, &entries)
+}
+
+/// USD picks the reader by the extension, so `.usdz` files must be packages
+/// and packages must be `.usdz` files.
+fn check_extension(output: &Path, format: OutputFormat) -> Result<()> {
+    let usdz = output
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("usdz"));
+    if usdz != (format == OutputFormat::Usdz) {
+        return Err(Error::OutputExtension {
+            path: output.to_path_buf(),
+            format: format.extension(),
+        });
+    }
+    Ok(())
 }
 
 /// Reads a `.ma` or `.mb` scene into the node graph, with the reader's warnings.
@@ -138,7 +179,7 @@ fn read_scene(input: &Path, kind: InputKind) -> Result<(scene::Built, Vec<String
     Ok((scene::from_ma(&doc), doc.warnings))
 }
 
-/// Where the output of `input` goes: `-o` as given, `<-o folder>/<name>.usda`
+/// Where the output of `input` goes: `-o` as given, `<-o folder>/<name>.<format>`
 /// when `-o` is an existing folder, or next to the input.
 fn output_path(input: &Path, options: &ConvertOptions) -> PathBuf {
     let ext = options.format.extension();

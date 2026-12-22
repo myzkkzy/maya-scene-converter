@@ -190,28 +190,42 @@ fn mb_input_is_converted() {
     assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
     assert!(stderr(&o).contains("no HEAD form"), "{}", stderr(&o));
     let text = std::fs::read_to_string(dir.join("scene.usda")).unwrap();
-    assert!(
-        text.starts_with(
-            "#usda 1.0
-"
-        ),
-        "{text}"
-    );
+    assert!(text.starts_with("#usda 1.0\n"), "{text}");
 }
 
 #[test]
-fn usdz_output_is_not_implemented_yet() {
+fn usdz_is_written_next_to_the_other_outputs() {
+    let dir = work_dir("usdz");
+    let cube = common::fixture("cube.ma");
     let o = msc(&[
-        common::fixture("cube.ma").to_str().unwrap(),
+        cube.to_str().unwrap(),
+        "-o",
+        dir.to_str().unwrap(),
         "--format",
         "usdz",
     ]);
-    assert_eq!(o.status.code(), Some(1));
-    assert!(
-        stderr(&o).contains(".usdz output is not implemented yet"),
-        "{}",
-        stderr(&o)
-    );
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+    assert!(dir.join("cube.usdz").is_file());
+}
+
+#[test]
+fn output_extension_must_match_the_format() {
+    let dir = work_dir("extension");
+    let cube = common::fixture("cube.ma");
+    for (name, format) in [("a.usda", "usdz"), ("a.usdz", "usda")] {
+        let output = dir.join(name);
+        let o = msc(&[
+            cube.to_str().unwrap(),
+            "-o",
+            output.to_str().unwrap(),
+            "--format",
+            format,
+        ]);
+        assert_eq!(o.status.code(), Some(1));
+        let err = stderr(&o);
+        assert!(err.contains(&format!("with --format {format}")), "{err}");
+        assert!(!output.exists());
+    }
 }
 
 #[test]
