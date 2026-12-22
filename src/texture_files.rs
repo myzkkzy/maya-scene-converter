@@ -54,12 +54,13 @@ pub fn place_textures(
     scene: &Path,
     output: &Path,
     placement: Placement,
+    copied: &mut CopiedTextures,
     warnings: &mut Vec<String>,
 ) -> Result<Vec<Packaged>> {
     let scene_dir = parent(scene);
     let output_dir = parent(output);
     let mut assets: HashMap<String, String> = HashMap::new();
-    let mut copies = Copies::default();
+    let mut in_package = Names::default();
     let mut packaged = Vec::new();
     let textures = materials
         .iter_mut()
@@ -81,14 +82,15 @@ pub fn place_textures(
                 Placement::Reference => relative(&output_dir, &source)
                     .unwrap_or_else(|| source.to_string_lossy().replace('\\', "/")),
                 Placement::Copy => {
-                    let (name, new) = copies.name(&source);
+                    let names = copied.0.entry(output_dir.clone()).or_default();
+                    let (name, new) = names.name(&source);
                     if new {
                         copy(&source, &output_dir, &name)?;
                     }
                     format!("./{COPY_DIR}/{name}")
                 }
                 Placement::Package => {
-                    let (name, new) = copies.name(&source);
+                    let (name, new) = in_package.name(&source);
                     if new {
                         let ext = source.extension().unwrap_or_default().to_string_lossy();
                         if !USDZ_IMAGES.iter().any(|e| ext.eq_ignore_ascii_case(e)) {
@@ -219,15 +221,20 @@ fn copy(source: &Path, output_dir: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
+/// Files copied by `--copy-textures` in one run, by output folder, so that
+/// scenes written to the same folder do not overwrite each other's textures.
+#[derive(Default)]
+pub struct CopiedTextures(HashMap<PathBuf, Names>);
+
 /// Names of the files copied or packed, so each source is used once and
 /// different files with the same name get different names.
 #[derive(Default)]
-struct Copies {
+struct Names {
     names: HashMap<PathBuf, String>,
     taken: HashSet<String>,
 }
 
-impl Copies {
+impl Names {
     /// The name for `source`, and whether this is its first use.
     fn name(&mut self, source: &Path) -> (String, bool) {
         let key = source
@@ -306,7 +313,7 @@ mod tests {
 
     #[test]
     fn copies_get_unique_names() {
-        let mut copies = Copies::default();
+        let mut copies = Names::default();
         assert_eq!(copies.free_name(Path::new("a/tex.png")), "tex.png");
         assert_eq!(copies.free_name(Path::new("b/tex.png")), "tex_1.png");
         assert_eq!(copies.free_name(Path::new("c/TEX.png")), "TEX_2.png");

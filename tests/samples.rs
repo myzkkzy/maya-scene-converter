@@ -9,18 +9,16 @@
 //! ```
 //!
 //! Results are written to `out/` (also untracked). A scene fails the test when
-//! the conversion returns an error, except "not implemented yet", which is
-//! reported as pending until the corresponding milestone lands.
+//! the conversion returns an error.
 
 mod common;
 
 use std::path::Path;
 
-use msc::{ConvertOptions, Error};
+use msc::ConvertOptions;
 
 enum Outcome {
     Converted { warnings: usize },
-    Pending(String),
     Failed(String),
 }
 
@@ -59,7 +57,6 @@ fn convert_all_samples() {
             Ok(report) => Outcome::Converted {
                 warnings: report.warnings.len(),
             },
-            Err(Error::NotImplemented(what)) => Outcome::Pending(what.to_string()),
             Err(err) => Outcome::Failed(err.to_string()),
         };
         results.push((scene.as_path(), outcome));
@@ -76,17 +73,13 @@ fn convert_all_samples() {
 /// Prints one line per scene, relative to the samples folder. The output stays
 /// local; do not paste scene names into issues or PRs (ADR 0008).
 fn print_summary(samples: &Path, results: &[(&Path, Outcome)]) {
-    let (mut converted, mut pending, mut failed) = (0, 0, 0);
+    let (mut converted, mut failed) = (0, 0);
     for (scene, outcome) in results {
         let name = scene.strip_prefix(samples).unwrap_or(scene).display();
         match outcome {
             Outcome::Converted { warnings } => {
                 converted += 1;
                 println!("ok       {name} ({warnings} warnings)");
-            }
-            Outcome::Pending(what) => {
-                pending += 1;
-                println!("pending  {name} ({what} is not implemented yet)");
             }
             Outcome::Failed(err) => {
                 failed += 1;
@@ -95,7 +88,7 @@ fn print_summary(samples: &Path, results: &[(&Path, Outcome)]) {
         }
     }
     println!(
-        "{} scenes: {converted} converted, {pending} pending, {failed} failed",
+        "{} scenes: {converted} converted, {failed} failed",
         results.len()
     );
 }

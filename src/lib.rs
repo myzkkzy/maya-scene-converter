@@ -3,6 +3,7 @@
 //! Data flow (docs/architecture.md):
 //! `.ma` / `.mb` -> [`scene`] node graph -> [`build`] model -> [`usd`] writer.
 
+pub mod batch;
 pub mod build;
 pub mod error;
 pub mod ma;
@@ -13,13 +14,14 @@ pub mod scene;
 pub mod texture_files;
 pub mod usd;
 
+pub use batch::{BatchItem, convert_folder};
 pub use error::{Error, Result};
 pub use options::{ConvertOptions, FrameRange, InputKind, OutputFormat};
 pub use report::Report;
 
 use std::path::{Path, PathBuf};
 
-use texture_files::{Packaged, Placement};
+use texture_files::{CopiedTextures, Packaged, Placement};
 
 /// Converts the scene at `input` to USD and writes it (docs/architecture.md).
 ///
@@ -30,7 +32,7 @@ use texture_files::{Packaged, Placement};
 /// approximated) are returned in the [`Report`]; they do not fail the
 /// conversion.
 ///
-/// Not yet supported, and reported as errors: folder input (#25).
+/// Folders are converted with [`convert_folder`].
 pub fn convert(input: &Path, options: &ConvertOptions) -> Result<Report> {
     let kind = InputKind::detect(input)?;
     log::debug!(
@@ -38,12 +40,24 @@ pub fn convert(input: &Path, options: &ConvertOptions) -> Result<Report> {
         input.display()
     );
     if kind == InputKind::Directory {
-        return Err(Error::NotImplemented("folder input"));
+        return Err(Error::InputIsFolder(input.to_path_buf()));
     }
     let output = output_path(input, options);
-    check_extension(&output, options.format)?;
-    if same_file(input, &output) {
-        return Err(Error::OutputIsInput(output));
+    convert_scene(input, &output, options, &mut CopiedTextures::default())
+}
+
+/// Converts one scene to the file `output`. `copied` holds the textures that
+/// scenes of the same run have already copied.
+fn convert_scene(
+    input: &Path,
+    output: &Path,
+    options: &ConvertOptions,
+    copied: &mut CopiedTextures,
+) -> Result<Report> {
+    let kind = InputKind::detect(input)?;
+    check_extension(output, options.format)?;
+    if same_file(input, output) {
+        return Err(Error::OutputIsInput(output.to_path_buf()));
     }
 
     let (built, mut warnings) = read_scene(input, kind)?;
@@ -71,8 +85,14 @@ pub fn convert(input: &Path, options: &ConvertOptions) -> Result<Report> {
     if options.copy_textures && placement == Placement::Package {
         warnings.push("--copy-textures has no effect: .usdz files contain their textures".into());
     }
-    let packaged =
-        texture_files::place_textures(&mut materials, input, &output, placement, &mut warnings)?;
+    let packaged = texture_files::place_textures(
+        &mut materials,
+        input,
+        output,
+        placement,
+        copied,
+        &mut warnings,
+    )?;
     log::info!(
         "{}: {} transforms, {} meshes, {} materials, {} skeletons, {} m per unit, {} fps, {:?} up",
         input.display(),
@@ -109,13 +129,13 @@ pub fn convert(input: &Path, options: &ConvertOptions) -> Result<Report> {
         })?;
     }
     match options.format {
-        OutputFormat::Usda => usd::write_file(&output, &layer)?,
-        OutputFormat::Usdz => write_package(&output, &layer, &packaged)?,
+        OutputFormat::Usda => usd::write_file(output, &layer)?,
+        OutputFormat::Usdz => write_package(output, &layer, &packaged)?,
     }
     log::info!("wrote {}", output.display());
 
     Ok(Report {
-        outputs: vec![output],
+        outputs: vec![output.to_path_buf()],
         warnings: warnings
             .into_iter()
             .map(|w| format!("{}: {w}", input.display()))

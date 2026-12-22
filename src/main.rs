@@ -1,10 +1,10 @@
 //! `msc` command-line interface (docs/architecture.md).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{ArgAction, Parser, ValueEnum};
-use msc::{ConvertOptions, FrameRange, OutputFormat};
+use msc::{BatchItem, ConvertOptions, FrameRange, OutputFormat, Report};
 
 /// Convert Maya scenes (.ma / .mb) to USD without Maya.
 #[derive(Debug, Parser)]
@@ -93,7 +93,8 @@ fn main() -> ExitCode {
         .init();
 
     match run(&cli) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
         Err(err) => {
             eprintln!("error: {err:#}");
             ExitCode::FAILURE
@@ -101,15 +102,58 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(cli: &Cli) -> anyhow::Result<()> {
-    let report = msc::convert(&cli.input, &cli.options())?;
+/// Returns whether every scene was converted.
+fn run(cli: &Cli) -> anyhow::Result<bool> {
+    let options = cli.options();
+    if cli.input.is_dir() {
+        return run_folder(&cli.input, &options);
+    }
+    print_report(&msc::convert(&cli.input, &options)?);
+    Ok(true)
+}
+
+/// Converts a folder and prints a line per scene and the totals at the end.
+fn run_folder(input: &Path, options: &ConvertOptions) -> anyhow::Result<bool> {
+    let items = msc::convert_folder(input, options, &mut |item| match &item.result {
+        Ok(report) => print_report(report),
+        Err(err) => eprintln!("error: {err}"),
+    })?;
+    eprint!("{}", summary(&items));
+    Ok(items.iter().all(|i| i.result.is_ok()))
+}
+
+fn summary(items: &[BatchItem]) -> String {
+    let (mut ok, mut warned, mut failed) = (0, 0, 0);
+    let mut out = String::from("\n");
+    for item in items {
+        let path = item.path.display();
+        out += &match &item.result {
+            Ok(report) if report.warnings.is_empty() => {
+                ok += 1;
+                format!("ok       {path}\n")
+            }
+            Ok(report) => {
+                warned += 1;
+                format!("warning  {path} ({} warnings)\n", report.warnings.len())
+            }
+            Err(err) => {
+                failed += 1;
+                format!("FAILED   {path}: {err}\n")
+            }
+        };
+    }
+    out += &format!("{ok} ok, {warned} with warnings, {failed} failed\n");
+    out
+}
+
+/// Prints the warnings to stderr and the written files to stdout.
+fn print_report(report: &Report) {
     for warning in &report.warnings {
         log::warn!("{warning}");
     }
     for output in &report.outputs {
         println!("{}", output.display());
     }
-    Ok(())
 }
 
 #[cfg(test)]

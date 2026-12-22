@@ -72,14 +72,6 @@ fn unsupported_extension_fails_with_exit_code_1() {
     assert!(stderr(&o).contains("unsupported input"), "{}", stderr(&o));
 }
 
-#[test]
-fn folder_input_is_not_implemented_yet() {
-    // Folder input arrives with issue #25.
-    let o = msc(&["src"]);
-    assert_eq!(o.status.code(), Some(1));
-    assert!(stderr(&o).contains("not implemented"), "{}", stderr(&o));
-}
-
 /// A fresh folder under `out/cli/` for one test.
 fn work_dir(name: &str) -> PathBuf {
     let dir = common::out_dir().join("cli").join(name);
