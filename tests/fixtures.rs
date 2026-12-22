@@ -27,6 +27,7 @@ fn fixtures_exist() {
         "textured_cube.ma",
         "two_joints_skin.ma",
         "uv_sets.ma",
+        "windows_paths.ma",
     ] {
         assert!(
             names.contains(&expected),

@@ -6,6 +6,7 @@
 pub mod batch;
 pub mod build;
 pub mod error;
+mod find_files;
 pub mod ma;
 pub mod mb;
 pub mod options;
