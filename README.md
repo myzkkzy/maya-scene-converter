@@ -2,7 +2,7 @@
 
 日本語 | [English](README.en.md)
 
-Maya のシーン（.ma / .mb）を、Maya なしで USD に変換するコマンドラインツール `msc` です。`msc.exe` 1 つだけで動き、ほかのソフトやライブラリは要りません。
+Maya のシーン（.ma / .mb）を、Maya なしで USD に変換するコマンドラインツール `msc` です。実行ファイル 1 つだけで動き、ほかのソフトやライブラリは要りません。
 
 ```powershell
 .\msc.exe character.ma    # 同じ場所に character.usda ができる
@@ -49,9 +49,11 @@ Maya のシーン（.ma / .mb）を、Maya なしで USD に変換するコマ�
 
 ## インストール
 
-Windows（64 ビット）で動きます。
+Windows と Linux（どちらも 64 ビットの x86-64）で動きます。
 
-1. [Releases](https://github.com/myzkkzy/maya-scene-converter/releases) から最新版の zip をダウンロードして展開する
+### Windows
+
+1. [Releases](https://github.com/myzkkzy/maya-scene-converter/releases) から最新版の zip（名前に `windows` が入ったもの）をダウンロードして展開する
 2. `msc.exe` を好きなフォルダに置く
    - 署名をしていないので、初めて実行するときに Windows の警告（SmartScreen）が出ることがあります
 3. そのフォルダを PowerShell で開き、動くことを確かめる
@@ -62,14 +64,35 @@ Windows（64 ビット）で動きます。
 
 どのフォルダからでも `msc` だけで呼び出したいときは、`msc.exe` を置いたフォルダを環境変数 `PATH` に追加します。以下の例は、追加した場合の書き方です。追加していなければ、`msc` を `.\msc.exe` に読み替えてください。
 
+### Linux
+
+ディストリビューションやライブラリの版に関係なく動きます。最初の v0.1.0 には Windows 版しか無く、Linux 版は次のリリースから入ります。
+
+1. [Releases](https://github.com/myzkkzy/maya-scene-converter/releases) から最新版の zip（名前に `linux` が入ったもの）をダウンロードして展開する
+2. 中の `msc` を、`~/.local/bin` など `PATH` の通ったフォルダに置く
+3. 動くことを確かめる
+
+```bash
+msc --version
+```
+
+`Permission denied` と出るときは、`chmod +x msc` で実行できるようにします。以下の例の `out\hero.usda` は、`out/hero.usda` のように `/` で書いてください。
+
 ### ソースからビルドする
 
-[Rust](https://rustup.rs/) と Git を入れてから、次を実行します。`target\release\msc.exe` ができます。
+[Rust](https://rustup.rs/) と Git を入れてから、次を実行します。`target\release\msc.exe`（Linux では `target/release/msc`）ができます。
 
 ```powershell
 git clone https://github.com/myzkkzy/maya-scene-converter.git
 cd maya-scene-converter
 cargo build --release
+```
+
+Linux で、ほかの PC でも動く実行ファイルを作るときは、最後の行の代わりに次を実行します。`target/x86_64-unknown-linux-musl/release/msc` ができます。
+
+```bash
+rustup target add x86_64-unknown-linux-musl
+cargo build --release --target x86_64-unknown-linux-musl
 ```
 
 ## Maya での準備

@@ -1,4 +1,10 @@
-# Statically link the C runtime so that msc.exe runs without the
-# Visual C++ Redistributable (docs/tech-stack.md, ADR 0001).
+# Statically link the C runtime so that msc runs on its own
+# (docs/tech-stack.md, ADR 0001).
+
+# Without the Visual C++ Redistributable.
 [target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+# Without any libc on the system.
+[target.x86_64-unknown-linux-musl]
 rustflags = ["-C", "target-feature=+crt-static"]

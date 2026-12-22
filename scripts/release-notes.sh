@@ -45,7 +45,12 @@ section '速度の改善' "$speed"
 
 cat <<NOTES
 ## 使い方
-\`msc-$version-x86_64-pc-windows-msvc.zip\` を展開し、\`msc.exe\` を実行します。できること・できないことと使い方は [README]($repo_url/blob/v$version/README.md) を見てください。
+使っている OS の zip を展開し、中の \`msc.exe\`（Linux は \`msc\`）を実行します。
+
+- Windows：\`msc-$version-x86_64-pc-windows-msvc.zip\`
+- Linux：\`msc-$version-x86_64-unknown-linux-musl.zip\`
+
+できること・できないことと使い方は [README]($repo_url/blob/v$version/README.md) を見てください。
 
 .mb は公開サンプルで確かめた範囲だけを読めます。.ma を使うことをおすすめします。
 NOTES
