@@ -26,7 +26,7 @@ use texture_files::{CopiedTextures, Packaged, Placement};
 /// Converts the scene at `input` to USD and writes it (docs/architecture.md).
 ///
 /// The output goes to [`ConvertOptions::output`]: a file path, or a folder
-/// to write `<input name>.usda` (or `.usdz`) into. Without it, the output is written next
+/// (one that exists, or a path that ends in `/`) to write `<input name>.usda` (or `.usdz`) into. Without it, the output is written next
 /// to the input with the extension replaced. Missing folders of the output
 /// path are created. Warnings (things skipped or
 /// approximated) are returned in the [`Report`]; they do not fail the
@@ -46,6 +46,11 @@ pub fn convert(input: &Path, options: &ConvertOptions) -> Result<Report> {
     convert_scene(input, &output, options, &mut CopiedTextures::default())
 }
 
+/// Stack of the thread that converts a scene. The hierarchy is walked by
+/// recursion, up to [`build::dag::MAX_DEPTH`] levels; the main thread's stack
+/// (1 MiB on Windows) is full after about 200.
+const STACK_SIZE: usize = 256 << 20;
+
 /// Converts one scene to the file `output`. `copied` holds the textures that
 /// scenes of the same run have already copied.
 fn convert_scene(
@@ -54,11 +59,31 @@ fn convert_scene(
     options: &ConvertOptions,
     copied: &mut CopiedTextures,
 ) -> Result<Report> {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .name("convert".into())
+            .stack_size(STACK_SIZE)
+            .spawn_scoped(scope, || convert_here(input, output, options, copied))
+            .map_err(|source| Error::Io {
+                path: input.to_path_buf(),
+                source,
+            })?
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
+fn convert_here(
+    input: &Path,
+    output: &Path,
+    options: &ConvertOptions,
+    copied: &mut CopiedTextures,
+) -> Result<Report> {
     let kind = InputKind::detect(input)?;
-    check_extension(output, options.format)?;
     if same_file(input, output) {
         return Err(Error::OutputIsInput(output.to_path_buf()));
     }
+    check_extension(output, options.format)?;
 
     let (built, mut warnings) = read_scene(input, kind)?;
     log::info!(
@@ -131,6 +156,12 @@ fn convert_scene(
 
     let mut layer = usd::scene_layer(&hierarchy, &meshes, &materials, &skeletons, &animation);
     usd::set_units(&mut layer, &units);
+    let replaced = layer.replace_non_finite();
+    if replaced > 0 {
+        warnings.push(format!(
+            "{replaced} values are too large to compute with; 0 is written for them"
+        ));
+    }
     if let Some(parent) = output.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent).map_err(|source| Error::Write {
             path: parent.to_path_buf(),
@@ -173,12 +204,16 @@ fn write_package(output: &Path, layer: &usd::Layer, textures: &[Packaged]) -> Re
 }
 
 /// USD picks the reader by the extension, so `.usdz` files must be packages
-/// and packages must be `.usdz` files.
+/// and packages must be `.usdz` files. Other extensions are refused too: the
+/// name is probably a mistake, and the file may be a scene or a texture.
 fn check_extension(output: &Path, format: OutputFormat) -> Result<()> {
-    let usdz = output
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("usdz"));
-    if usdz != (format == OutputFormat::Usdz) {
+    let has = |ext: &str| {
+        output
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case(ext))
+    };
+    // `.usd` files can hold text as well.
+    if !(has(format.extension()) || format == OutputFormat::Usda && has("usd")) {
         return Err(Error::OutputExtension {
             path: output.to_path_buf(),
             format: format.extension(),
@@ -212,11 +247,16 @@ fn read_scene(input: &Path, kind: InputKind) -> Result<(scene::Built, Vec<String
 }
 
 /// Where the output of `input` goes: `-o` as given, `<-o folder>/<name>.<format>`
-/// when `-o` is an existing folder, or next to the input.
+/// when `-o` is an existing folder or ends in a separator, or next to the
+/// input.
 fn output_path(input: &Path, options: &ConvertOptions) -> PathBuf {
     let ext = options.format.extension();
+    let ends_in_separator = |path: &Path| {
+        let text = path.to_string_lossy();
+        text.ends_with(std::path::is_separator)
+    };
     match &options.output {
-        Some(dir) if dir.is_dir() => {
+        Some(dir) if dir.is_dir() || ends_in_separator(dir) => {
             let name = input.file_name().map(PathBuf::from).unwrap_or_default();
             dir.join(name).with_extension(ext)
         }

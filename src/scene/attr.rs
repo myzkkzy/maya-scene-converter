@@ -23,7 +23,7 @@ impl Value {
     /// Numbers, and Maya's boolean words as 1 / 0.
     pub fn as_f64(&self) -> Option<f64> {
         match self {
-            Self::Bare(s) => s.parse().ok().or_else(|| parse_bool(s).map(f64::from)),
+            Self::Bare(s) => parse_number(s).or_else(|| parse_bool(s).map(f64::from)),
             Self::Str(_) => None,
         }
     }
@@ -42,6 +42,26 @@ impl Value {
             Self::Str(_) => None,
         }
     }
+}
+
+/// A number as C's `printf` writes it. The spellings that Maya for Windows has
+/// used for numbers that are not finite (`-1.#IND`, `1.#QNAN`, `1.#INF`,
+/// `-nan(ind)`) all give NaN.
+fn parse_number(s: &str) -> Option<f64> {
+    s.parse().ok().or_else(|| {
+        let digits = s.trim_start_matches(['-', '+']);
+        let special = digits.starts_with("1.#")
+            || digits
+                .get(..4)
+                .is_some_and(|start| start.eq_ignore_ascii_case("nan("));
+        special.then_some(f64::NAN)
+    })
+}
+
+/// Whether `v` can be written to USD, where most values are single precision:
+/// not NaN, not infinite and not too large.
+pub fn is_usable(v: f64) -> bool {
+    v.abs() <= f64::from(f32::MAX)
 }
 
 fn parse_bool(s: &str) -> Option<bool> {
@@ -74,6 +94,27 @@ pub enum AttrData {
     /// Any other `-type` (`polyFaces`, `dataPolyComponent`, `matrix "xform"`,
     /// `nurbsCurve`, ...), decoded by the code that needs it.
     Raw { ty: String, values: Vec<Value> },
+}
+
+impl AttrData {
+    /// How many of the numbers cannot be used ([`is_usable`]).
+    pub fn unusable_numbers(&self) -> usize {
+        let count = |values: &[f64]| values.iter().filter(|v| !is_usable(**v)).count();
+        match self {
+            Self::Values(values) => values
+                .iter()
+                // Short plain decimals are fine; do not parse them all twice.
+                .filter(|v| {
+                    let s = v.as_str();
+                    s.len() > 38 || s.contains(['n', 'N', 'e', 'E', '#'])
+                })
+                .filter(|v| v.as_f64().is_some_and(|v| !is_usable(v)))
+                .count(),
+            Self::Tuple { values, .. } | Self::NumericArray { values, .. } => count(values),
+            Self::Matrix(values) => count(values),
+            _ => 0,
+        }
+    }
 }
 
 /// An element index or range of a multi attribute: `[3]` or `[0:13]`.

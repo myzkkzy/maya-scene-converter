@@ -10,7 +10,7 @@
 //! `//` and `/* */` comments are skipped when they start a token. Both LF and
 //! CRLF line endings are accepted.
 
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, excerpt};
 
 /// One token and the line it starts on (1-based).
 #[derive(Debug, Clone, PartialEq)]
@@ -74,7 +74,7 @@ fn finish(tokens: Vec<Token>) -> Result<Option<RawStatement>> {
         })),
         TokenKind::Str(s) => Err(Error::Parse {
             line: first.line,
-            message: format!("expected a command name, found string {s:?}"),
+            message: format!("expected a command name, found string {:?}", excerpt(&s)),
         }),
     }
 }

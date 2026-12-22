@@ -52,7 +52,9 @@ src/
   report.rs          警告・エラーの集計
 tests/
   fixtures/          手書きの最小 .ma
-  *.rs               結合テスト
+  adversarial.rs     わざと壊したシーンのテスト（ADR 0027）
+  fuzz.rs            シーンをでたらめに壊すテスト
+  *.rs               そのほかの結合テスト
 ```
 
 ## Maya と USD の対応表
@@ -196,7 +198,7 @@ msc <入力.ma|.mb|フォルダ> [-o <出力先>] [--format usda|usdz] [--recurs
 ```
 | オプション | 意味 | issue |
 |---|---|---|
-| `-o` | 出力ファイル、または既にあるフォルダ（`<入力名>.usda` か `.usdz` を書く）。省略時は入力と同じ場所で拡張子を変える。出力先のフォルダが無ければ作る。入力と同じファイルと、`--format` に合わない拡張子は拒む | [#12](https://github.com/myzkkzy/maya-scene-converter/issues/12) |
+| `-o` | 出力ファイル、またはフォルダ（既にあるか、`/` で終わるもの。`<入力名>.usda` か `.usdz` を書く）。省略時は入力と同じ場所で拡張子を変える。出力先のフォルダが無ければ作る。入力と同じファイルと、`--format` に合わない拡張子（無いものも）は拒む | [#12](https://github.com/myzkkzy/maya-scene-converter/issues/12) |
 | `--format` | `usda`（既定）か `usdz`。usdz は `<出力名>.usda` とテクスチャ（`textures/<名前>`）を 1 つにまとめる（ADR 0023） | [#24](https://github.com/myzkkzy/maya-scene-converter/issues/24) |
 | `--recursive` | フォルダの中のサブフォルダも変換 | [#25](https://github.com/myzkkzy/maya-scene-converter/issues/25) |
 | `--frame-range` | 焼き込むフレーム範囲。省略時は再生範囲 | [#20](https://github.com/myzkkzy/maya-scene-converter/issues/20) |
@@ -214,6 +216,7 @@ msc <入力.ma|.mb|フォルダ> [-o <出力先>] [--format usda|usdz] [--recurs
   - 変換するシーンが 1 つも無ければエラー
 - ヘルプ・ログ・エラーメッセージは英語（コード内の文字列と同じ扱い）
 - 対応していないノード（NURBS・デフォーマー・コンストレイントなど）は警告して飛ばし、変換は続ける
+- **壊れたシーン**：使えない数（`nan` など）は無視し、壊れたメッシュは飛ばして警告する。階層の深さ・インスタンス・リファレンス・フレームの数には上限がある（[ADR 0027](adr/0027-damaged-scenes.md)）
 
 ## 制約
 - **.mb は非公開のバイナリ形式**。主要な構造は読めるが、Maya のバージョンや属性によって読めないものがある。.ma を主な対象とし、.mb で読めなかった属性は警告する（[ADR 0003](adr/0003-parse-ma-mb-without-maya.md)）

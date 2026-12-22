@@ -509,6 +509,9 @@ fn parse_rela(data: &[u8]) -> Option<Command> {
     let mut rest = &rest[4..];
     let mut args = vec![node];
     for _ in 0..count {
+        if rest.is_empty() {
+            return None;
+        }
         let (plug, r) = c_string(rest);
         args.push(plug);
         rest = r;

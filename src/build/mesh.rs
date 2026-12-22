@@ -14,13 +14,13 @@
 //! ("Orig") mesh, whose shape is used as is. Construction history is not
 //! evaluated (ADR 0006).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use glam::DVec3;
 
 use super::dag::{numbers, scalar};
 use super::triangulate::{newell, triangulate};
-use crate::scene::attr::{AttrData, Value};
+use crate::scene::attr::{AttrData, Value, is_usable};
 use crate::scene::graph::{Node, NodeGraph, NodeId};
 use crate::scene::model::{Mesh, UvSet};
 
@@ -51,7 +51,7 @@ pub fn build_mesh(graph: &NodeGraph, id: NodeId, warnings: &mut Vec<String>) -> 
         ));
     }
     match read_shape(src) {
-        Ok((mut mesh, broken_faces)) => {
+        Ok((mut mesh, problems)) => {
             let node = graph.node(id);
             mesh.node = id;
             mesh.name = node.name.clone();
@@ -59,13 +59,16 @@ pub fn build_mesh(graph: &NodeGraph, id: NodeId, warnings: &mut Vec<String>) -> 
             mesh.skin_cluster = skin_cluster;
             mesh.double_sided = scalar(node, "ds").is_none_or(|v| v != 0.0);
             mesh.visible = scalar(node, "v").is_none_or(|v| v != 0.0);
-            if broken_faces > 0 {
+            if problems.broken_faces > 0 {
                 warnings.push(format!(
-                    "{label}: {broken_faces} faces with holes could not be triangulated cleanly"
+                    "{label}: {} faces with holes could not be triangulated cleanly",
+                    problems.broken_faces
                 ));
             }
-            for warning in mesh_warnings(&mesh) {
-                warnings.push(format!("{label}: {warning}"));
+            for set in problems.missing_uvs {
+                warnings.push(format!(
+                    "{label}: UV set {set} uses missing UVs; (0, 0) is used for them"
+                ));
             }
             Some(mesh)
         }
@@ -133,30 +136,21 @@ fn geometry_source(
         }
         // The connection that brings the geometry in: `inMesh` of a mesh,
         // `inputGeometry` of a deformer (`ip[0].ig`) or of groupParts (`ig`).
-        let input =
-            match node_type {
-                "mesh" => graph.connections().iter().find(|c| {
-                    c.destination.node == current && c.destination.attr.to_string() == "i"
-                }),
-                "groupParts" => graph.connections().iter().find(|c| {
-                    c.destination.node == current && c.destination.attr.to_string() == "ig"
-                }),
-                t if is_deformer(t) => graph.connections().iter().find(|c| {
-                    c.destination.node == current
-                        && c.destination.attr.root() == "ip"
-                        && c.destination
-                            .attr
-                            .segments
-                            .last()
-                            .is_some_and(|s| s.name == "ig")
-                }),
-                other => {
-                    warnings.push(format!(
+        let mut inputs = graph.connections_into(current);
+        let input = match node_type {
+            "mesh" => inputs.find(|c| c.destination.attr.to_string() == "i"),
+            "groupParts" => inputs.find(|c| c.destination.attr.to_string() == "ig"),
+            t if is_deformer(t) => inputs.find(|c| {
+                let attr = &c.destination.attr;
+                attr.root() == "ip" && attr.segments.last().is_some_and(|s| s.name == "ig")
+            }),
+            other => {
+                warnings.push(format!(
                     "{label}: the shape comes from a {other} node, which is not supported; skipped"
                 ));
-                    return None;
-                }
-            };
+                return None;
+            }
+        };
         let Some(input) = input else {
             warnings.push(format!(
                 "{label}: no vertices or faces in the file; skipped"
@@ -199,21 +193,32 @@ fn locked_normals(node: &Node) -> bool {
 
 /// The elements of the multi attribute `path`, `width` numbers each, placed
 /// by their indices. Elements that are not set stay `None`.
-fn read_array(node: &Node, path: &str, width: usize) -> Vec<Option<Vec<f64>>> {
+///
+/// Fails when an index is far beyond the number of elements in the file
+/// (`.vt[4000000000]` in a small mesh): the file is damaged, and the array
+/// would not fit into memory.
+fn read_array(node: &Node, path: &str, width: usize) -> Result<Vec<Option<Vec<f64>>>, String> {
     let mut out: Vec<Option<Vec<f64>>> = Vec::new();
+    let mut limit = 1 << 20;
     for entry in node.elements(path) {
         let (Some(index), Some(values)) = (entry.path.last_index(), numbers(&entry.data)) else {
             continue;
         };
+        limit += 16 * (values.len() / width);
         for (k, chunk) in values.chunks_exact(width).take(index.count()).enumerate() {
             let i = index.start() as usize + k;
+            if i >= limit {
+                return Err(format!(
+                    "{path}[{i}] is far beyond the other elements; the data looks damaged"
+                ));
+            }
             if out.len() <= i {
                 out.resize(i + 1, None);
             }
             out[i] = Some(chunk.to_vec());
         }
     }
-    out
+    Ok(out)
 }
 
 /// One loop of a face: corners as `(vertex, outgoing edge, reversed)`, and
@@ -222,55 +227,85 @@ fn read_array(node: &Node, path: &str, width: usize) -> Vec<Option<Vec<f64>>> {
 struct RawLoop {
     vertices: Vec<u32>,
     edges: Vec<u32>,
-    uvs: HashMap<u32, Vec<u32>>,
+    uvs: HashMap<u32, Vec<i64>>,
 }
 
-/// The first loop is the outer boundary, the others are holes.
-type RawFace = Vec<RawLoop>;
+/// A face of the Maya mesh.
+#[derive(Debug, Default)]
+struct RawFace {
+    /// Its index in `.fc`.
+    index: u32,
+    /// The first loop is the outer boundary, the others are holes.
+    loops: Vec<RawLoop>,
+}
 
-/// The mesh, and the number of faces with holes that did not triangulate cleanly.
-fn read_shape(node: &Node) -> Result<(Mesh, usize), String> {
+/// What did not go well while a mesh was built.
+#[derive(Debug, Default)]
+struct Problems {
+    /// Faces with holes that did not triangulate cleanly.
+    broken_faces: usize,
+    /// Names of the UV sets whose faces use UVs that are not there.
+    missing_uvs: Vec<String>,
+}
+
+/// The UV index of a corner without a UV.
+const NO_UV: i64 = -1;
+
+fn read_shape(node: &Node) -> Result<(Mesh, Problems), String> {
     let points: Vec<DVec3> = {
-        let vt = read_array(node, ".vt", 3);
-        let pt = read_array(node, ".pt", 3);
+        // Numbers that cannot be used were reported when the file was read.
+        let sum = |a: f64, b: f64| Some(a + b).filter(|v| is_usable(*v)).unwrap_or(0.0);
+        let vt = read_array(node, ".vt", 3)?;
+        let pt = read_array(node, ".pt", 3)?;
         vt.iter()
             .enumerate()
             .map(|(i, v)| {
                 let v = v.as_deref().unwrap_or(&[0.0; 3]);
                 let t = pt.get(i).and_then(|t| t.as_deref()).unwrap_or(&[0.0; 3]);
-                DVec3::new(v[0] + t[0], v[1] + t[1], v[2] + t[2])
+                DVec3::new(sum(v[0], t[0]), sum(v[1], t[1]), sum(v[2], t[2]))
             })
             .collect()
     };
     if points.is_empty() {
         return Err("no vertices".into());
     }
-    let edges: Vec<(u32, u32, bool)> = read_array(node, ".ed", 3)
+    // `as` would make vertex 0 of -1 and nan.
+    let vertex = |v: f64| {
+        if v >= 0.0 && v < f64::from(u32::MAX) {
+            v as u32
+        } else {
+            u32::MAX
+        }
+    };
+    let edges: Vec<(u32, u32, bool)> = read_array(node, ".ed", 3)?
         .iter()
         .map(|e| {
             let e = e.as_deref().unwrap_or(&[0.0; 3]);
-            (e[0] as u32, e[1] as u32, e[2] != 0.0)
+            (vertex(e[0]), vertex(e[1]), e[2] != 0.0)
         })
         .collect();
     let faces = read_faces(node, &edges, points.len())?;
-    let uv_sets = read_uv_sets(node);
+    let uv_sets = read_uv_sets(node)?;
     Ok(assemble(points, &edges, &faces, uv_sets))
 }
 
 /// Parses the `polyFaces` data of `.fc`. Only the first entry says
 /// `-type "polyFaces"`; the entries after it are written without a type.
+/// Faces are placed by their index; a later value replaces an earlier one.
 fn read_faces(
     node: &Node,
     edges: &[(u32, u32, bool)],
     n_points: usize,
 ) -> Result<Vec<RawFace>, String> {
-    let mut faces: Vec<RawFace> = Vec::new();
+    let mut by_index: BTreeMap<u32, RawFace> = BTreeMap::new();
     for entry in node.elements(".fc") {
         let values: &[Value] = match &entry.data {
             AttrData::Raw { ty, values } if ty == "polyFaces" => values,
             AttrData::Values(values) => values,
             other => return Err(format!("unexpected face data {other:?}")),
         };
+        let first = entry.path.last_index().map_or(0, |i| i.start());
+        let mut faces: Vec<RawFace> = Vec::new();
         let mut tokens = values.iter();
         let int = |tokens: &mut std::slice::Iter<Value>| -> Result<i64, String> {
             tokens
@@ -284,10 +319,11 @@ fn read_faces(
                     let n = int(&mut tokens)?;
                     let mut ring = RawLoop::default();
                     // End vertex of each directed edge, to check the loop.
-                    let mut ends = Vec::with_capacity(n.max(0) as usize);
+                    let mut ends = Vec::new();
                     for _ in 0..n {
                         let e = int(&mut tokens)?;
-                        let (index, reversed) = if e >= 0 { (e, false) } else { (-e - 1, true) };
+                        // `!e` is `-e - 1`, which could overflow.
+                        let (index, reversed) = if e >= 0 { (e, false) } else { (!e, true) };
                         let &(a, b, _) = edges
                             .get(index as usize)
                             .ok_or_else(|| format!("face uses missing edge {index}"))?;
@@ -304,43 +340,55 @@ fn read_faces(
                     if ring.vertices.len() < 3 || !closed {
                         return Err(format!(
                             "face {} is not a closed loop of edges",
-                            faces.len() - usize::from(key == "h")
+                            (first as usize + faces.len()).saturating_sub(usize::from(key == "h"))
                         ));
                     }
                     if key == "f" {
-                        faces.push(vec![ring]);
+                        let index = u32::try_from(faces.len())
+                            .ok()
+                            .and_then(|k| first.checked_add(k))
+                            .ok_or("too many faces")?;
+                        faces.push(RawFace {
+                            index,
+                            loops: vec![ring],
+                        });
                     } else {
-                        faces.last_mut().ok_or("a hole before any face")?.push(ring);
+                        let face = faces.last_mut().ok_or("a hole before any face")?;
+                        face.loops.push(ring);
                     }
                 }
                 key @ ("mu" | "mc") => {
                     let set = int(&mut tokens)?;
                     let n = int(&mut tokens)?;
                     let indices = (0..n)
-                        .map(|_| int(&mut tokens).map(|i| i as u32))
+                        .map(|_| int(&mut tokens))
                         .collect::<Result<Vec<_>, _>>()?;
                     if key == "mu" {
                         let ring = faces
                             .last_mut()
-                            .and_then(|f| f.last_mut())
+                            .and_then(|f| f.loops.last_mut())
                             .ok_or("UVs before any face")?;
                         if indices.len() != ring.vertices.len() {
                             return Err("UV count does not match the face".into());
                         }
-                        ring.uvs.insert(set as u32, indices);
+                        if let Ok(set) = u32::try_from(set) {
+                            ring.uvs.insert(set, indices);
+                        }
                     }
                 }
                 other => return Err(format!("unsupported polyFaces item {other:?}")),
             }
         }
+        by_index.extend(faces.into_iter().map(|f| (f.index, f)));
     }
-    if faces.is_empty() {
+    if by_index.is_empty() {
         return Err("no faces".into());
     }
-    Ok(faces)
+    Ok(by_index.into_values().collect())
 }
 
-fn read_uv_sets(node: &Node) -> Vec<(u32, UvSet)> {
+fn read_uv_sets(node: &Node) -> Result<Vec<(u32, UvSet)>, String> {
+    let usable = |v: f64| if is_usable(v) { v } else { 0.0 };
     let mut indices: Vec<u32> = node
         .attrs
         .iter()
@@ -356,27 +404,28 @@ fn read_uv_sets(node: &Node) -> Vec<(u32, UvSet)> {
                 Some(AttrData::String(s)) => s.clone(),
                 _ => format!("map{}", i + 1),
             };
-            let values = read_array(node, &format!(".uvst[{i}].uvsp"), 2)
+            let values = read_array(node, &format!(".uvst[{i}].uvsp"), 2)?
                 .into_iter()
-                .map(|v| v.map_or([0.0, 0.0], |v| [v[0], v[1]]))
+                .map(|v| v.map_or([0.0, 0.0], |v| [usable(v[0]), usable(v[1])]))
                 .collect();
-            (
+            Ok((
                 i,
                 UvSet {
                     name,
                     values,
                     indices: Vec::new(),
                 },
-            )
+            ))
         })
         .collect()
 }
 
-/// A face corner: its vertex, its face and its UV index per set.
+/// A face corner: its vertex, the position of its face, and its UV index per
+/// set ([`NO_UV`] without one).
 struct Corner {
     vertex: u32,
     face: usize,
-    uvs: Vec<Option<u32>>,
+    uvs: Vec<i64>,
 }
 
 fn assemble(
@@ -384,14 +433,14 @@ fn assemble(
     edges: &[(u32, u32, bool)],
     faces: &[RawFace],
     uv_sets: Vec<(u32, UvSet)>,
-) -> (Mesh, usize) {
-    let mut broken = 0;
+) -> (Mesh, Problems) {
+    let mut problems = Problems::default();
     // Corner ids, face by face and loop by loop.
     let mut corners: Vec<Corner> = Vec::new();
     let mut loops: Vec<Vec<Vec<usize>>> = Vec::with_capacity(faces.len());
     for (f, face) in faces.iter().enumerate() {
-        let mut face_loops = Vec::with_capacity(face.len());
-        for ring in face {
+        let mut face_loops = Vec::with_capacity(face.loops.len());
+        for ring in &face.loops {
             let ids: Vec<usize> = (0..ring.vertices.len())
                 .map(|k| {
                     corners.push(Corner {
@@ -399,7 +448,7 @@ fn assemble(
                         face: f,
                         uvs: uv_sets
                             .iter()
-                            .map(|(set, _)| ring.uvs.get(set).map(|uv| uv[k]))
+                            .map(|(set, _)| ring.uvs.get(set).map_or(NO_UV, |uv| uv[k]))
                             .collect(),
                     });
                     corners.len() - 1
@@ -423,11 +472,11 @@ fn assemble(
     for (f, face) in loops.iter().enumerate() {
         if face.len() == 1 {
             counts.push(face[0].len() as u32);
-            sources.push(f as u32);
+            sources.push(faces[f].index);
             order.extend(&face[0]);
         } else {
             let (triangles, clean) = triangulate(&corner_points, &face[0], &face[1..]);
-            broken += usize::from(!clean);
+            problems.broken_faces += usize::from(!clean);
             for t in triangles {
                 // A bridge to a hole uses its two end vertices twice, which
                 // can leave zero-area triangles with a repeated vertex. USD
@@ -437,7 +486,7 @@ fn assemble(
                     continue;
                 }
                 counts.push(3);
-                sources.push(f as u32);
+                sources.push(faces[f].index);
                 order.extend(t);
             }
         }
@@ -448,18 +497,28 @@ fn assemble(
         .enumerate()
         .map(|(s, (_, mut set))| {
             // Face-vertices without a UV in this set use one extra (0, 0).
+            let count = set.values.len();
             let mut missing = None;
+            let mut bad = false;
             set.indices = order
                 .iter()
                 .map(|&c| {
-                    corners[c].uvs[s].unwrap_or_else(|| {
-                        *missing.get_or_insert_with(|| {
-                            set.values.push([0.0, 0.0]);
-                            set.values.len() as u32 - 1
-                        })
-                    })
+                    let uv = corners[c].uvs[s];
+                    match usize::try_from(uv) {
+                        Ok(i) if i < count => i as u32,
+                        _ => {
+                            bad |= uv != NO_UV;
+                            *missing.get_or_insert_with(|| {
+                                set.values.push([0.0, 0.0]);
+                                count as u32
+                            })
+                        }
+                    }
                 })
                 .collect();
+            if bad {
+                problems.missing_uvs.push(set.name.clone());
+            }
             set
         })
         .collect();
@@ -473,7 +532,7 @@ fn assemble(
         normals: order.iter().map(|&c| normals[c]).collect(),
         ..Mesh::default()
     };
-    (mesh, broken)
+    (mesh, problems)
 }
 
 /// One normal per corner. Corners of faces that meet at a vertex across a
@@ -490,7 +549,7 @@ fn corner_normals(
     // For each edge, the corners at its two ends in every face that uses it.
     let mut uses: HashMap<u32, Vec<[(u32, usize); 2]>> = HashMap::new();
     for (face, face_loops) in faces.iter().zip(loops) {
-        for (ring, ids) in face.iter().zip(face_loops) {
+        for (ring, ids) in face.loops.iter().zip(face_loops) {
             for k in 0..ids.len() {
                 let next = (k + 1) % ids.len();
                 uses.entry(ring.edges[k])
@@ -557,18 +616,6 @@ impl UnionFind {
             self.parent[a] = b;
         }
     }
-}
-
-/// Problems worth telling about a mesh that was built.
-fn mesh_warnings(mesh: &Mesh) -> Vec<String> {
-    let mut out = Vec::new();
-    let n = mesh.face_vertex_indices.len();
-    for set in &mesh.uv_sets {
-        if set.indices.len() == n && set.indices.iter().any(|&i| i as usize >= set.values.len()) {
-            out.push(format!("UV set {} uses missing UVs", set.name));
-        }
-    }
-    out
 }
 
 #[cfg(test)]

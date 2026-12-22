@@ -9,7 +9,8 @@
 //! - A file that is found is written relative to the output's folder
 //!   (`./` or `../`), or absolute when no relative path exists (another
 //!   drive). With `--copy-textures` it is copied to `textures/` next to the
-//!   output and written as `./textures/<name>`.
+//!   output and written as `./textures/<name>`. Another file that is there
+//!   already is kept, and the copy gets a number.
 //! - For `.usdz` output it goes into the package as `textures/<name>` and is
 //!   written as `./textures/<name>` (ADR 0023).
 //! - A file that is not found is written as in the scene, with a warning.
@@ -90,14 +91,25 @@ pub fn place_textures(
                     .unwrap_or_else(|| source.to_string_lossy().replace('\\', "/")),
                 Placement::Copy => {
                     let names = copied.0.entry(output_dir.clone()).or_default();
-                    let (name, new) = names.name(&source);
+                    let dir = output_dir.join(COPY_DIR);
+                    let (name, new) = names.name(&source, |name| {
+                        let there = dir.join(name);
+                        there.exists() && !same_content(&source, &there)
+                    });
                     if new {
+                        if !source.file_name().is_some_and(|n| n == name.as_str()) {
+                            warnings.push(format!(
+                                "texture {} ({}): another file with its name is in {COPY_DIR}; \
+                                 it is copied as {name}",
+                                texture.file, texture.name
+                            ));
+                        }
                         copy(&source, &output_dir, &name)?;
                     }
                     format!("./{COPY_DIR}/{name}")
                 }
                 Placement::Package => {
-                    let (name, new) = in_package.name(&source);
+                    let (name, new) = in_package.name(&source, |_| false);
                     if new {
                         let ext = source.extension().unwrap_or_default().to_string_lossy();
                         if !USDZ_IMAGES.iter().any(|e| ext.eq_ignore_ascii_case(e)) {
@@ -208,6 +220,17 @@ fn same_component(a: &Component, b: &Component) -> bool {
     }
 }
 
+/// Whether the files have the same bytes. `false` when one cannot be read.
+fn same_content(a: &Path, b: &Path) -> bool {
+    let len = |p: &Path| p.metadata().ok().filter(|m| m.is_file()).map(|m| m.len());
+    match (len(a), len(b)) {
+        (Some(x), Some(y)) if x == y => {
+            matches!((std::fs::read(a), std::fs::read(b)), (Ok(x), Ok(y)) if x == y)
+        }
+        _ => false,
+    }
+}
+
 /// Copies `source` to `textures/<name>` in `output_dir`.
 fn copy(source: &Path, output_dir: &Path, name: &str) -> Result<()> {
     let dir = output_dir.join(COPY_DIR);
@@ -216,11 +239,8 @@ fn copy(source: &Path, output_dir: &Path, name: &str) -> Result<()> {
         path: dir.clone(),
         source: e,
     })?;
-    let same = match (source.canonicalize(), destination.canonicalize()) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => false,
-    };
-    if !same {
+    // Also true when the destination is the source.
+    if !same_content(source, &destination) {
         std::fs::copy(source, &destination).map_err(|e| Error::Write {
             path: destination,
             source: e,
@@ -243,21 +263,22 @@ struct Names {
 }
 
 impl Names {
-    /// The name for `source`, and whether this is its first use.
-    fn name(&mut self, source: &Path) -> (String, bool) {
+    /// The name for `source`, and whether this is its first use. Names that
+    /// are `occupied` are not used.
+    fn name(&mut self, source: &Path, occupied: impl Fn(&str) -> bool) -> (String, bool) {
         let key = source
             .canonicalize()
             .unwrap_or_else(|_| source.to_path_buf());
         if let Some(name) = self.names.get(&key) {
             return (name.clone(), false);
         }
-        let name = self.free_name(source);
+        let name = self.free_name(source, occupied);
         self.names.insert(key, name.clone());
         (name, true)
     }
 
     /// `source`'s file name, or `<stem>_1.<ext>`, ... when it is taken.
-    fn free_name(&mut self, source: &Path) -> String {
+    fn free_name(&mut self, source: &Path, occupied: impl Fn(&str) -> bool) -> String {
         let file_name = source
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -268,7 +289,7 @@ impl Names {
         };
         let mut name = file_name;
         let mut n = 1;
-        while self.taken.contains(&name.to_ascii_lowercase()) {
+        while self.taken.contains(&name.to_ascii_lowercase()) || occupied(&name) {
             name = format!("{stem}_{n}{ext}");
             n += 1;
         }
@@ -322,8 +343,17 @@ mod tests {
     #[test]
     fn copies_get_unique_names() {
         let mut copies = Names::default();
-        assert_eq!(copies.free_name(Path::new("a/tex.png")), "tex.png");
-        assert_eq!(copies.free_name(Path::new("b/tex.png")), "tex_1.png");
-        assert_eq!(copies.free_name(Path::new("c/TEX.png")), "TEX_2.png");
+        assert_eq!(
+            copies.free_name(Path::new("a/tex.png"), |_| false),
+            "tex.png"
+        );
+        assert_eq!(
+            copies.free_name(Path::new("b/tex.png"), |_| false),
+            "tex_1.png"
+        );
+        assert_eq!(
+            copies.free_name(Path::new("c/TEX.png"), |_| false),
+            "TEX_2.png"
+        );
     }
 }

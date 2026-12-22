@@ -79,7 +79,7 @@ pub struct Mesh {
     pub points: Vec<DVec3>,
     /// Number of vertices of each face.
     pub face_vertex_counts: Vec<u32>,
-    /// The Maya face each face comes from. Faces with holes are split into
+    /// The index of the Maya face each face comes from, in rising order. Faces with holes are split into
     /// triangles, so one Maya face can give several faces.
     pub face_sources: Vec<u32>,
     /// Point index of each face-vertex, face by face.

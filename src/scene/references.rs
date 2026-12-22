@@ -27,7 +27,7 @@
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use super::attr::{AttrPath, Value, short_name_on};
+use super::attr::Value;
 use super::from_ma::{Builder, flag_string};
 use super::from_mb;
 use super::graph::{AddedAttr, AttrEntry, FileReference, NodeId, Plug};
@@ -45,6 +45,9 @@ pub(super) struct Scope {
     pub prefix: String,
     /// The file. `None` when references are not followed.
     pub path: Option<PathBuf>,
+    /// `path` as the file system names it, to find files that reference
+    /// themselves.
+    pub canonical: Option<PathBuf>,
     /// Put in front of warnings; empty for the scene itself.
     pub label: String,
 }
@@ -124,6 +127,18 @@ impl Builder {
                 return;
             }
         }
+        match self.references_left {
+            0 => return,
+            1 => self.warn(
+                line,
+                format!("too many references; {path} and those after it are not expanded"),
+            ),
+            _ => {}
+        }
+        self.references_left -= 1;
+        if self.references_left == 0 {
+            return;
+        }
         // `a.ma{2}`: the same file referenced again.
         let file = match path.rsplit_once('{') {
             Some((file, n)) if n.ends_with('}') => file,
@@ -137,13 +152,11 @@ impl Builder {
             self.warn(line, format!("reference {path} not found; {missing}"));
             return;
         };
-        let same = |a: &Path| a.canonicalize().ok() == found.canonicalize().ok();
-        if self
-            .scopes
-            .iter()
-            .filter_map(|s| s.path.as_deref())
-            .any(same)
-        {
+        let canonical = found.canonicalize().ok();
+        if self.scopes[0].canonical.is_none() {
+            self.scopes[0].canonical = main.canonicalize().ok();
+        }
+        if canonical.is_some() && self.scopes.iter().any(|s| s.canonical == canonical) {
             self.warn(line, format!("reference {path} contains itself; {missing}"));
             return;
         }
@@ -180,9 +193,11 @@ impl Builder {
         self.scopes.push(Scope {
             prefix,
             path: Some(found.clone()),
+            canonical,
             label,
         });
         let current = self.current.take();
+        let unusable = self.unusable.take();
         let first_warning = self.built.warnings.len();
         for statement in &loaded.doc.statements {
             if let Command::CurrentUnit { linear, time, .. } = &statement.command {
@@ -192,6 +207,8 @@ impl Builder {
             }
             self.apply(statement.line, &statement.command);
         }
+        self.report_unusable();
+        self.unusable = unusable;
         self.current = current;
         let scope = self.scopes.pop().expect("pushed above");
         if loaded.binary {
@@ -247,7 +264,7 @@ impl Builder {
                     "" | "|" => None,
                     parent => Some(self.find(parent)?),
                 };
-                self.built.graph.set_parent(child, parent);
+                self.built.graph.set_parent(child, parent)?;
             }
             Edit::AddAttr { node, long, short } => {
                 let node = self.find(node)?;
@@ -259,16 +276,19 @@ impl Builder {
             }
             Edit::SetAttr { node, attr, value } => {
                 let node = self.find(node)?;
-                let path = self.long_path(node, attr)?;
+                let path = self.attr_path(node, attr)?;
                 let set = ma::parser::set_attr_from(value).map_err(|e| e.to_string())?;
                 // Only flags (` -av`, ` -l on`) or a size: no new value.
                 if set.data != AttrData::Values(Vec::new()) {
-                    self.built.graph.node_mut(node).attrs.push(AttrEntry {
-                        path,
-                        size: set.size,
-                        data: set.data,
-                        line,
-                    });
+                    self.set_attr(
+                        node,
+                        AttrEntry {
+                            path,
+                            size: set.size,
+                            data: set.data,
+                            line,
+                        },
+                    );
                 }
             }
             Edit::Disconnect {
@@ -310,19 +330,8 @@ impl Builder {
         let node = self.find(node)?;
         Ok(Plug {
             node,
-            attr: self.long_path(node, attr)?,
+            attr: self.attr_path(node, attr)?,
         })
-    }
-
-    /// Parses the long attribute names of an edit into the short ones that
-    /// the files use.
-    fn long_path(&self, node: NodeId, attr: &str) -> Result<AttrPath, String> {
-        let node_type = &self.built.graph.node(node).node_type;
-        let mut path = AttrPath::parse(attr)?;
-        for segment in &mut path.segments {
-            segment.name = short_name_on(node_type, &segment.name);
-        }
-        Ok(path)
     }
 
     /// The plug that `plug` stands for when it is an element of a reference

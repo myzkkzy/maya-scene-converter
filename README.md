@@ -86,11 +86,12 @@ cargo build --release
 ```powershell
 msc scene.ma                    # scene.ma と同じ場所に scene.usda
 msc scene.ma -o out\hero.usda   # 出力先とファイル名を決める
+msc scene.ma -o out/            # out フォルダ（無ければ作る）に scene.usda
 msc scene.ma --copy-textures    # テクスチャも textures フォルダにコピーする
 msc scene.ma --format usdz      # テクスチャも入った scene.usdz を作る
 ```
 
-出力先に同じ名前のファイルがあれば上書きします。空白のあるパスは `"` で囲みます。
+出力先に同じ名前の USD があれば上書きします（`textures` フォルダにある別の画像は残し、番号を付けてコピーします）。空白のあるパスは `"` で囲みます。
 
 ほかのフォルダや PC に渡すときは、`--copy-textures` か `--format usdz` を使ってください。どちらも付けないと、USD は元の場所のテクスチャを参照します。
 
@@ -118,7 +119,7 @@ msc walk.ma --no-anim           # アニメーションなし
 
 | オプション | 意味 |
 |---|---|
-| `-o`, `--output <パス>` | 出力先のファイルかフォルダ。省略すると入力と同じ場所 |
+| `-o`, `--output <パス>` | 出力先のファイル（`.usda` か `.usdz`）かフォルダ。まだ無いフォルダは最後に `/` を付ける。省略すると入力と同じ場所 |
 | `--format <形式>` | `usda`（既定）か `usdz` |
 | `--recursive` | フォルダを変換するとき、サブフォルダの中も変換する |
 | `--frame-range <開始:終了>` | アニメーションを書き出すフレームの範囲 |

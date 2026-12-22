@@ -5,7 +5,7 @@
 //! Nothing is evaluated here: values are kept in file order as written, and
 //! the code that builds the model (`build/`) decides what they mean.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use super::attr::{AttrData, AttrPath, Index, Value};
@@ -184,6 +184,11 @@ pub struct NodeGraph {
     /// different parents).
     by_name: HashMap<String, Vec<NodeId>>,
     connections: Vec<Connection>,
+    /// Per node, the positions in `connections` of those into and out of it.
+    incoming: Vec<Vec<usize>>,
+    outgoing: Vec<Vec<usize>>,
+    /// For each multi attribute with connected elements, one past the last.
+    next_index: HashMap<(NodeId, AttrPath), u32>,
     pub info: SceneInfo,
 }
 
@@ -197,10 +202,13 @@ impl NodeGraph {
         let name = strip_root_namespace(name).to_string();
         let id = NodeId(self.nodes.len());
         self.by_name.entry(name.clone()).or_default().push(id);
-        self.nodes
-            .push(Node::new(name.clone(), node_type.to_string()));
-        if parent.is_some() {
-            self.set_parent(id, parent);
+        let mut node = Node::new(name, node_type.to_string());
+        node.parent = parent;
+        self.nodes.push(node);
+        self.incoming.push(Vec::new());
+        self.outgoing.push(Vec::new());
+        if let Some(parent) = parent {
+            self.nodes[parent.0].children.push(id);
         }
         id
     }
@@ -278,12 +286,20 @@ impl NodeGraph {
     /// nearest first, is `ancestors` reversed (and nothing more when
     /// `absolute`).
     fn ancestors_match(&self, id: NodeId, ancestors: &[&str], absolute: bool) -> bool {
-        let node = self.node(id);
-        let Some((expected, rest)) = ancestors.split_last() else {
-            return !absolute || (node.parent.is_none() && node.instance_parents.is_empty());
-        };
-        self.parents(id)
-            .any(|p| self.node(p).name == *expected && self.ancestors_match(p, rest, absolute))
+        // All nodes that the part of the path read so far can mean.
+        let mut level = vec![id];
+        for expected in ancestors.iter().rev() {
+            level = level
+                .iter()
+                .flat_map(|&n| self.parents(n))
+                .filter(|&p| self.node(p).name == *expected)
+                .collect();
+            level.sort_unstable();
+            level.dedup();
+        }
+        level
+            .iter()
+            .any(|&n| !absolute || self.parents(n).next().is_none())
     }
 
     /// The primary parent, then the instance parents.
@@ -298,15 +314,54 @@ impl NodeGraph {
     /// just the name.
     pub fn path(&self, id: NodeId) -> String {
         let node = self.node(id);
-        match node.parent {
-            Some(parent) => format!("{}|{}", self.path(parent), node.name),
-            None if node.children.is_empty() && !is_dag_type(&node.node_type) => node.name.clone(),
-            None => format!("|{}", node.name),
+        if node.parent.is_none() && node.children.is_empty() && !is_dag_type(&node.node_type) {
+            return node.name.clone();
         }
+        let mut names = Vec::new();
+        let mut next = Some(id);
+        while let Some(id) = next {
+            let node = self.node(id);
+            names.push(node.name.as_str());
+            next = node.parent;
+        }
+        names.iter().rev().flat_map(|name| ["|", name]).collect()
     }
 
-    /// Moves `child` under `parent`, or to the world with `None`.
-    pub fn set_parent(&mut self, child: NodeId, parent: Option<NodeId>) {
+    /// Fails when `parent` is `child` or below it: the DAG has no cycles.
+    fn check_cycle(&self, child: NodeId, parent: NodeId) -> Result<(), String> {
+        // Nothing is below a node without children.
+        if child != parent && self.node(child).children.is_empty() {
+            return Ok(());
+        }
+        let mut seen = HashSet::new();
+        let mut stack = vec![parent];
+        while let Some(id) = stack.pop() {
+            if id == child {
+                return Err(format!(
+                    "{:?} cannot be parented below itself (to {:?})",
+                    self.node(child).name,
+                    self.node(parent).name
+                ));
+            }
+            if seen.insert(id) {
+                stack.extend(self.parents(id));
+            }
+        }
+        Ok(())
+    }
+
+    /// Moves `child` under `parent`, or to the world with `None`. Fails, and
+    /// changes nothing, when that would make a cycle.
+    pub fn set_parent(&mut self, child: NodeId, parent: Option<NodeId>) -> Result<(), String> {
+        if let Some(parent) = parent {
+            self.check_cycle(child, parent)?;
+            // It was an instance there and is now the node itself.
+            let instances = &mut self.nodes[child.0].instance_parents;
+            if let Some(i) = instances.iter().position(|&p| p == parent) {
+                instances.remove(i);
+                self.nodes[parent.0].children.retain(|&c| c != child);
+            }
+        }
         if let Some(old) = self.nodes[child.0].parent {
             self.nodes[old.0].children.retain(|&c| c != child);
         }
@@ -314,16 +369,19 @@ impl NodeGraph {
         if let Some(parent) = parent {
             self.nodes[parent.0].children.push(child);
         }
+        Ok(())
     }
 
     /// Adds `parent` as another DAG parent of `child` (`parent -add`, an
-    /// instance).
-    pub fn add_instance_parent(&mut self, child: NodeId, parent: NodeId) {
+    /// instance). Fails, and changes nothing, when that would make a cycle.
+    pub fn add_instance_parent(&mut self, child: NodeId, parent: NodeId) -> Result<(), String> {
         if self.parents(child).any(|p| p == parent) {
-            return;
+            return Ok(());
         }
+        self.check_cycle(child, parent)?;
         self.nodes[child.0].instance_parents.push(parent);
         self.nodes[parent.0].children.push(child);
+        Ok(())
     }
 
     pub fn rename(&mut self, id: NodeId, new_name: &str) {
@@ -344,6 +402,22 @@ impl NodeGraph {
             destination,
             line,
         });
+        self.index_connection(self.connections.len() - 1);
+    }
+
+    fn index_connection(&mut self, i: usize) {
+        let Connection {
+            source,
+            destination,
+            ..
+        } = &self.connections[i];
+        self.outgoing[source.node.0].push(i);
+        self.incoming[destination.node.0].push(i);
+        if let Some(index) = destination.attr.last_index() {
+            let key = (destination.node, destination.attr.without_last_index());
+            let next = self.next_index.entry(key).or_default();
+            *next = (*next).max(index.end().saturating_add(1));
+        }
     }
 
     /// Removes a connection. An index left out of the paths is the first
@@ -366,12 +440,23 @@ impl NodeGraph {
         });
         if let Some(i) = found {
             self.connections.remove(i);
+            self.incoming.iter_mut().for_each(Vec::clear);
+            self.outgoing.iter_mut().for_each(Vec::clear);
+            self.next_index.clear();
+            for i in 0..self.connections.len() {
+                self.index_connection(i);
+            }
         }
         found.is_some()
     }
 
     pub fn connections(&self) -> &[Connection] {
         &self.connections
+    }
+
+    /// All connections into attributes of `node`, in file order.
+    pub fn connections_into(&self, node: NodeId) -> impl Iterator<Item = &Connection> {
+        self.incoming[node.0].iter().map(|&i| &self.connections[i])
     }
 
     /// Connections into `attr` of `node` or into its children / elements
@@ -381,9 +466,8 @@ impl NodeGraph {
         node: NodeId,
         attr: &'a AttrPath,
     ) -> impl Iterator<Item = &'a Connection> + 'a {
-        self.connections
-            .iter()
-            .filter(move |c| c.destination.node == node && c.destination.attr.starts_with(attr))
+        self.connections_into(node)
+            .filter(move |c| c.destination.attr.starts_with(attr))
     }
 
     /// Connections out of `attr` of `node` or out of its children / elements.
@@ -392,26 +476,17 @@ impl NodeGraph {
         node: NodeId,
         attr: &'a AttrPath,
     ) -> impl Iterator<Item = &'a Connection> + 'a {
-        self.connections
+        self.outgoing[node.0]
             .iter()
-            .filter(move |c| c.source.node == node && c.source.attr.starts_with(attr))
+            .map(|&i| &self.connections[i])
+            .filter(move |c| c.source.attr.starts_with(attr))
     }
 
     /// The index `connectAttr -na` uses for the multi attribute `attr` of
     /// `node`: one past the largest element connected so far, or 0.
     pub fn next_available_index(&self, node: NodeId, attr: &AttrPath) -> u32 {
-        let base = attr.without_last_index();
-        self.connections
-            .iter()
-            .filter(|c| c.destination.node == node)
-            .filter_map(|c| {
-                let path = &c.destination.attr;
-                (path.without_last_index() == base)
-                    .then(|| path.last_index().map(Index::end))
-                    .flatten()
-            })
-            .max()
-            .map_or(0, |i| i + 1)
+        let key = (node, attr.without_last_index());
+        self.next_index.get(&key).copied().unwrap_or(0)
     }
 }
 
@@ -500,7 +575,7 @@ mod tests {
         assert_eq!(g.node(group).children, vec![a]);
         assert_eq!(g.roots().collect::<Vec<_>>(), vec![group, b]);
 
-        g.set_parent(a, None);
+        g.set_parent(a, None).unwrap();
         assert!(g.node(group).children.is_empty());
         assert_eq!(g.path(a_shape), "|pCube1|pCube1Shape");
 

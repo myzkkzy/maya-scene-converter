@@ -4,6 +4,8 @@
 //! This is a small subset of the USD data model, enough for meshes,
 //! materials, UsdSkel and baked animation. It knows nothing about Maya.
 
+use std::slice::from_mut;
+
 /// A whole `.usda` file.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Layer {
@@ -19,6 +21,27 @@ pub struct Layer {
     pub start_time_code: Option<f64>,
     pub end_time_code: Option<f64>,
     pub root_prims: Vec<Prim>,
+}
+
+impl Layer {
+    /// Replaces nan and inf, which USD readers reject or spread, by 0 (a
+    /// matrix by the identity), and returns how many values had them.
+    pub fn replace_non_finite(&mut self) -> usize {
+        let mut count = 0;
+        let mut stack: Vec<&mut Prim> = self.root_prims.iter_mut().collect();
+        while let Some(prim) = stack.pop() {
+            for property in &mut prim.properties {
+                if let Property::Attribute(a) = property {
+                    let samples = a.time_samples.iter_mut().map(|(_, v)| v);
+                    for value in a.value.iter_mut().chain(samples) {
+                        count += value.replace_non_finite();
+                    }
+                }
+            }
+            stack.extend(&mut prim.children);
+        }
+        count
+    }
 }
 
 /// `def`, `over` or `class`.
@@ -284,7 +307,52 @@ pub enum Value {
     AssetArray(Vec<String>),
 }
 
+/// Sets the numbers that are not finite to 0; 1 when there were any, else 0.
+macro_rules! zero_non_finite {
+    ($name:ident, $t:ty) => {
+        fn $name(numbers: &mut [$t]) -> usize {
+            let mut bad = numbers.iter_mut().filter(|n| !n.is_finite()).peekable();
+            let any = bad.peek().is_some();
+            bad.for_each(|n| *n = 0.0);
+            usize::from(any)
+        }
+    };
+}
+zero_non_finite!(zero_f32, f32);
+zero_non_finite!(zero_f64, f64);
+
 impl Value {
+    /// Replaces nan and inf by 0 (a matrix with one by the identity) and
+    /// returns how many elements had them.
+    fn replace_non_finite(&mut self) -> usize {
+        let matrix = |m: &mut [[f64; 4]; 4]| {
+            let bad = m.iter().flatten().any(|v| !v.is_finite());
+            if bad {
+                *m = std::array::from_fn(|i| std::array::from_fn(|j| f64::from(u8::from(i == j))));
+            }
+            usize::from(bad)
+        };
+        match self {
+            Self::Float(v) => zero_f32(from_mut(v)),
+            Self::Double(v) => zero_f64(from_mut(v)),
+            Self::Float2(v) => zero_f32(v),
+            Self::Float3(v) => zero_f32(v),
+            Self::Float4(v) => zero_f32(v),
+            Self::Double2(v) => zero_f64(v),
+            Self::Double3(v) => zero_f64(v),
+            Self::Double4(v) => zero_f64(v),
+            Self::Matrix4d(m) => matrix(m),
+            Self::FloatArray(a) => a.iter_mut().map(|v| zero_f32(from_mut(v))).sum(),
+            Self::DoubleArray(a) => a.iter_mut().map(|v| zero_f64(from_mut(v))).sum(),
+            Self::Float2Array(a) => a.iter_mut().map(|v| zero_f32(v)).sum(),
+            Self::Float3Array(a) => a.iter_mut().map(|v| zero_f32(v)).sum(),
+            Self::Float4Array(a) => a.iter_mut().map(|v| zero_f32(v)).sum(),
+            Self::Double3Array(a) => a.iter_mut().map(|v| zero_f64(v)).sum(),
+            Self::Matrix4dArray(a) => a.iter_mut().map(matrix).sum(),
+            _ => 0,
+        }
+    }
+
     /// The row-major identity matrix.
     pub const IDENTITY: [[f64; 4]; 4] = [
         [1.0, 0.0, 0.0, 0.0],

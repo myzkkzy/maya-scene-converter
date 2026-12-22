@@ -61,6 +61,17 @@ impl OutputFormat {
     }
 }
 
+/// Frames baked at most (4.6 hours at 60 frames per second).
+pub const MAX_FRAMES: usize = 1_000_000;
+
+/// Matrices baked at most, one for each node and frame. Each takes about 230
+/// bytes until the file is written, so this many need 2.3 GB. It is enough for
+/// 300 joints over 9 minutes at 60 frames per second.
+pub const MAX_POSES: usize = 10_000_000;
+
+/// Frame numbers go up to this, so that neighbouring frames stay apart.
+pub const LAST_FRAME: f64 = 1e9;
+
 /// Inclusive frame range to bake animation over (ADR 0005).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FrameRange {
@@ -77,7 +88,8 @@ impl FromStr for FrameRange {
         let (start, end) = s.split_once(':').ok_or_else(invalid)?;
         let start: f64 = start.trim().parse().map_err(|_| invalid())?;
         let end: f64 = end.trim().parse().map_err(|_| invalid())?;
-        if !start.is_finite() || !end.is_finite() || start > end {
+        let known = |v: f64| v.abs() <= LAST_FRAME;
+        if !known(start) || !known(end) || start > end || end - start >= MAX_FRAMES as f64 {
             return Err(invalid());
         }
         Ok(Self { start, end })
