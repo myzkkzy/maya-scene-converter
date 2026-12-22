@@ -1,5 +1,4 @@
 # Checks every pull request and every push to main (docs/development-workflow.md).
-# macOS is added in milestone M7 (#30).
 name: CI
 
 on:
@@ -35,6 +34,15 @@ jobs:
             os: ubuntu-latest
             target: x86_64-unknown-linux-musl
             exe: msc
+          - name: macos
+            os: macos-latest
+            target: aarch64-apple-darwin
+            exe: msc
+          # Runs on Apple silicon with Rosetta 2.
+          - name: macos-intel
+            os: macos-latest
+            target: x86_64-apple-darwin
+            exe: msc
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
@@ -66,8 +74,8 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', '.cargo/config.toml') }}
-          restore-keys: cargo-${{ runner.os }}-
+          key: cargo-${{ matrix.name }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', '.cargo/config.toml') }}
+          restore-keys: cargo-${{ matrix.name }}-
 
       - name: Format
         run: cargo fmt --check
@@ -98,6 +106,19 @@ jobs:
         run: |
           tar -C "$(dirname "$EXE")" -c msc | docker import - msc-only
           docker run --rm --network none msc-only /msc --version
+
+      # With nothing but the libraries that are part of macOS.
+      - name: Check the executable runs on its own (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          libraries=$(otool -L "$EXE" | tail -n +2)
+          echo "$libraries"
+          if grep -vE '^[[:space:]]+(/usr/lib/|/System/)' <<< "$libraries"; then
+            echo "::error::msc needs a library that is not part of macOS"
+            exit 1
+          fi
+          otool -l "$EXE" | grep -A4 -E 'LC_BUILD_VERSION|LC_VERSION_MIN'
+          env -i "$EXE" --version
 
       - name: Upload the executable
         uses: actions/upload-artifact@v7

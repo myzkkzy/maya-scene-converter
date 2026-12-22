@@ -50,7 +50,7 @@ The results have not been compared with the scenes opened in Maya. Check how imp
 
 ## Installation
 
-`msc` runs on Windows and Linux (both 64-bit, x86-64).
+`msc` runs on Windows and Linux (both 64-bit, x86-64) and on macOS (Apple silicon and Intel). The first release, v0.1.0, is only for Windows; Linux and macOS are included from the next release.
 
 ### Windows
 
@@ -67,7 +67,7 @@ To call it as `msc` from any folder, add the folder that holds `msc.exe` to the 
 
 ### Linux
 
-It runs on any distribution, whatever versions of the libraries are installed. The first release, v0.1.0, is only for Windows; Linux is included from the next release.
+It runs on any distribution, whatever versions of the libraries are installed.
 
 1. Download the latest zip with `linux` in its name from [Releases](https://github.com/myzkkzy/maya-scene-converter/releases) and extract it
 2. Put the `msc` file from the zip in a folder on your `PATH`, such as `~/.local/bin`
@@ -79,9 +79,24 @@ msc --version
 
 If it says `Permission denied`, make it executable with `chmod +x msc`. In the examples below, write paths such as `out\hero.usda` with `/`, as in `out/hero.usda`.
 
+### macOS
+
+It is built for macOS 11 or later, but has only been checked on macOS 26.
+
+1. Download the latest zip with `apple-darwin` in its name from [Releases](https://github.com/myzkkzy/maya-scene-converter/releases) and extract it. The same file runs on Apple silicon and Intel
+2. Open the extracted folder in Terminal and check that it runs
+
+```bash
+./msc --version
+```
+
+The file is not signed and notarized by Apple, so macOS blocks it the first time. If that happens, open **Privacy & Security** in **System Settings**, click **Open Anyway** next to `msc` near the bottom, and run it again (see [Apple's description](https://support.apple.com/en-us/102445)).
+
+To call it as `msc`, move it to a folder on your `PATH`, such as `/usr/local/bin`. As on Linux, write the paths in the examples below with `/`.
+
 ### Building from source
 
-Install [Rust](https://rustup.rs/) and Git, then run the following. It creates `target\release\msc.exe` (`target/release/msc` on Linux).
+Install [Rust](https://rustup.rs/) and Git, then run the following. It creates `target\release\msc.exe` (`target/release/msc` on Linux and macOS).
 
 ```powershell
 git clone https://github.com/myzkkzy/maya-scene-converter.git

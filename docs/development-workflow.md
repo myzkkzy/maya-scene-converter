@@ -99,10 +99,8 @@ cargo test
 ## CI
 | ワークフロー | 動くとき | 内容 | issue |
 |---|---|---|---|
-| `ci.yml` | PR・main への push | windows-latest と ubuntu-latest で fmt / clippy / test / release ビルドと、実行ファイルが単体で動くこと（Linux は、ほかに何も入っていないコンテナで動かす） | [#4](https://github.com/myzkkzy/maya-scene-converter/issues/4)、[#29](https://github.com/myzkkzy/maya-scene-converter/issues/29) |
-| `release.yml` | `v*` タグ | Windows 用と Linux 用の実行ファイルをそれぞれ zip にし、リリースノートを付けて GitHub Releases に公開（関係するファイルを変える PR と手動実行では、公開せずに zip とノートだけを作る） | [#28](https://github.com/myzkkzy/maya-scene-converter/issues/28)、[#29](https://github.com/myzkkzy/maya-scene-converter/issues/29) |
-
-macOS は [#30](https://github.com/myzkkzy/maya-scene-converter/issues/30) で追加する。
+| `ci.yml` | PR・main への push | windows-latest・ubuntu-latest・macos-latest（Apple Silicon 用と Intel 用）で fmt / clippy / test / release ビルドと、実行ファイルが単体で動くこと（Linux は、ほかに何も入っていないコンテナで動かす） | [#4](https://github.com/myzkkzy/maya-scene-converter/issues/4)、[#29](https://github.com/myzkkzy/maya-scene-converter/issues/29)、[#30](https://github.com/myzkkzy/maya-scene-converter/issues/30) |
+| `release.yml` | `v*` タグ | Windows 用・Linux 用・macOS 用の実行ファイルをそれぞれ zip にし、リリースノートを付けて GitHub Releases に公開（関係するファイルを変える PR と手動実行では、公開せずに zip とノートだけを作る） | [#28](https://github.com/myzkkzy/maya-scene-converter/issues/28)、[#29](https://github.com/myzkkzy/maya-scene-converter/issues/29)、[#30](https://github.com/myzkkzy/maya-scene-converter/issues/30) |
 
 ### Linux 版を手元の Windows で作る
 C のコードを使っていないので、Rust に付いてくるリンカーだけで作れる。WSL があれば、そのまま動かして確かめられる。
