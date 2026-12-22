@@ -2,14 +2,13 @@
 //Name: windows_paths.ma
 //Codeset: 65001
 // Hand-written fixture for msc tests (docs/testing.md).
-// Paths of a project on another Windows computer, in upper and lower case that
-// differ from the files next to this scene (ADR 0028):
+// Paths of a project on another Windows computer (ADR 0028):
 // - reference_prop.ma as an absolute path with "\"
 // - textures/checker.png as an absolute path with "/" (and Maya's "//" after
 //   the project) and as a relative path with "\"
 // Two quads on the XZ plane, each with a lambert that reads one file node.
-file -rdi 1 -ns "prop" -rfn "propRN" -op "v=0;" -typ "mayaAscii" "C:\\msc_other_pc\\Scenes\\Reference_Prop.ma";
-file -r -ns "prop" -dr 1 -rfn "propRN" -op "v=0;" -typ "mayaAscii" "C:\\msc_other_pc\\Scenes\\Reference_Prop.ma";
+file -rdi 1 -ns "prop" -rfn "propRN" -op "v=0;" -typ "mayaAscii" "C:\\msc_other_pc\\scenes\\reference_prop.ma";
+file -r -ns "prop" -dr 1 -rfn "propRN" -op "v=0;" -typ "mayaAscii" "C:\\msc_other_pc\\scenes\\reference_prop.ma";
 requires maya "2026";
 currentUnit -l centimeter -a degree -t film;
 createNode transform -s -n "top";
@@ -40,13 +39,13 @@ createNode mesh -n "relativeShape" -p "relative";
 		f 4 0 1 2 3
 		mu 0 4 0 1 2 3;
 createNode file -n "absoluteFile";
-	setAttr ".ftn" -type "string" "C:/msc_other_pc//Textures/Checker.PNG";
+	setAttr ".ftn" -type "string" "C:/msc_other_pc//textures/checker.png";
 createNode lambert -n "absoluteMat";
 createNode shadingEngine -n "absoluteSG";
 	setAttr ".ihi" 0;
 	setAttr ".ro" yes;
 createNode file -n "relativeFile";
-	setAttr ".ftn" -type "string" "TEXTURES\\checker.png";
+	setAttr ".ftn" -type "string" "textures\\checker.png";
 createNode lambert -n "relativeMat";
 createNode shadingEngine -n "relativeSG";
 	setAttr ".ihi" 0;

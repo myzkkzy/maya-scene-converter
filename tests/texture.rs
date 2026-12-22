@@ -86,7 +86,6 @@ fn windows_paths_are_found() {
     let dir = work_dir("windows_paths");
     let (text, warnings) = convert("windows_paths.ma", &dir, false);
     assert!(warnings.is_empty(), "{warnings:?}");
-    // The names as they are on the disk, not as in the scene.
     let assets: Vec<_> = text
         .lines()
         .filter_map(|l| l.trim().strip_prefix("asset inputs:file = "))

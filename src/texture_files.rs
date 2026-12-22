@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
 use crate::error::{Error, Result};
-use crate::find_files::{FileFinder, parent};
+use crate::find_files::{find, parent};
 use crate::scene::model::Material;
 
 /// The folder next to the output that `--copy-textures` copies into, and the
@@ -63,7 +63,6 @@ pub fn place_textures(
         }
     }
     let output_dir = parent(output);
-    let mut finder = FileFinder::default();
     let mut assets: HashMap<String, String> = HashMap::new();
     let mut in_package = Names::default();
     let mut packaged = Vec::new();
@@ -75,7 +74,7 @@ pub fn place_textures(
             texture.asset.clone_from(asset);
             continue;
         }
-        let asset = match dirs.iter().find_map(|dir| finder.find(&texture.file, dir)) {
+        let asset = match dirs.iter().find_map(|dir| find(&texture.file, dir)) {
             None => {
                 warnings.push(format!(
                     "texture {} ({}) not found; written as in the scene",

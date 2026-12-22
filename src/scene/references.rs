@@ -147,7 +147,7 @@ impl Builder {
         let main = self.scopes[0].path.clone().unwrap_or_default();
         let found = [&scene, &main]
             .into_iter()
-            .find_map(|s| self.finder.find(file, &find_files::parent(s)));
+            .find_map(|s| find_files::find(file, &find_files::parent(s)));
         let Some(found) = found else {
             self.warn(line, format!("reference {path} not found; {missing}"));
             return;

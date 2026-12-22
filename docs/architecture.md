@@ -121,7 +121,7 @@ tests/
 - **`sourceColorSpace`**：file の `colorSpace` に `raw`・`linear`・`ACEScg` を含めば `raw`、`sRGB` を含めば `sRGB`、どちらでもない・設定されていなければ `auto`（8 ビットの画像は sRGB とみなされる）
 - **UV**：`UsdPrimvarReader_float2`（`varname = "st"`、1 つめの UV セット）から読む。Maya の uvChooser（2 つめ以降の UV セットを使う設定）には対応しない
 - **place2dTexture**：`wrapU/V` と `mirrorU/V` を `wrapS/T`（`repeat`・`mirror`、wrap しないときは `clamp`）にする。`repeatUV`・`offset`・`rotateUV` は UsdTransform2d にする。Maya は UV をリピート・オフセットしたあと、タイルの中心（0.5, 0.5）で回すとして、`scale` = `repeatUV`、`rotation` = `rotateUV`、`translation` = R(`offset` − 0.5) + 0.5 にする（回す向きと順番は Maya で確かめていない）。`coverage`・`translateFrame`・`rotateFrame` は使わず、既定値でなければ警告する
-- **ファイルの探し方**：書かれたとおりのパス、次にパスの後ろの部分（長いほうから）で、シーンのフォルダとその上のフォルダ、それぞれの `sourceimages/` を探す。大文字と小文字の違いは無視する。リファレンスも同じ（[ADR 0028](adr/0028-find-files-of-other-computers.md)）
+- **ファイルの探し方**：書かれたとおりのパス、次にパスの後ろの部分（長いほうから）で、シーンのフォルダとその上のフォルダ、それぞれの `sourceimages/` を探す。大文字と小文字の違いは OS の扱いに任せる。リファレンスも同じ（[ADR 0028](adr/0028-find-files-of-other-computers.md)）
 - **ファイルのパス**：出力先からの相対パスにする。`--copy-textures` では出力先の `textures/` にコピーする（ADR 0019）
 - **対応しないもの（警告して入力の値を使う）**：file 以外のテクスチャ（ramp・checker・layeredTexture など）、bump2d の高さのバンプ（`bumpInterp` = 0）とオブジェクト空間の法線マップ、bump2d 以外の `normalCamera`。UDIM（`uvTilingMode`）は警告して、ファイル名のまま書く
 

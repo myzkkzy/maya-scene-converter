@@ -11,7 +11,6 @@ use std::rc::Rc;
 
 use super::graph::{AddedAttr, AttrEntry, FindError, NodeGraph, NodeId, Plug};
 use super::references::{EDITS_TYPE, Loaded, Scope};
-use crate::find_files::FileFinder;
 use crate::ma::{AttrData, Command, Document, Flag};
 
 /// The graph and the problems found while building it (unknown nodes, bad
@@ -47,7 +46,6 @@ fn build(doc: &Document, path: Option<PathBuf>) -> Built {
         unloaded: HashMap::new(),
         expanded_nodes: HashSet::new(),
         files: HashMap::new(),
-        finder: FileFinder::default(),
         placeholders: HashMap::new(),
         references_left: MAX_REFERENCES,
         unusable: None,
@@ -86,7 +84,6 @@ pub(super) struct Builder {
     pub(super) expanded_nodes: HashSet<String>,
     /// Referenced files read so far.
     pub(super) files: HashMap<PathBuf, Rc<Loaded>>,
-    pub(super) finder: FileFinder,
     /// Elements of `placeHolderList` and the plugs they stand for.
     pub(super) placeholders: HashMap<Plug, Plug>,
     /// How many more references may be expanded.
