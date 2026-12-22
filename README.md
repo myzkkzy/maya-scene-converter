@@ -1,5 +1,7 @@
 # maya-scene-converter
 
+日本語 | [English](README.en.md)
+
 Maya のシーン（.ma / .mb）を、Maya なしで USD に変換するコマンドラインツール `msc` です。`msc.exe` 1 つだけで動き、ほかのソフトやライブラリは要りません。
 
 ```powershell
@@ -10,7 +12,6 @@ Maya のシーン（.ma / .mb）を、Maya なしで USD に変換するコマ�
 - [インストール](#インストール)
 - [Maya での準備](#maya-での準備)
 - [使い方](#使い方) / [オプション](#オプション)
-- [ほかのソフトで読み込む](#ほかのソフトで読み込む)
 - [うまくいかないとき](#うまくいかないとき)
 - [開発者向け](#開発者向け)
 
@@ -131,48 +132,6 @@ msc walk.ma --no-anim           # アニメーションなし
 | `-V`, `--version` | バージョンを表示する |
 
 終了コードは、成功（警告ありも含む）が 0、変換の失敗が 1、オプションの誤りが 2 です。
-
-## ほかのソフトで読み込む
-
-読み込みを実際に確かめているのは Blender だけです。ほかのソフトの手順は、それぞれの公式ドキュメントに基づいています。
-
-### Blender
-
-Blender 5.3 で確認しています。
-
-1. File > Import > Universal Scene Description を選ぶ
-2. `.usda` か `.usdz` を選んで Import USD を押す（設定は既定のままでよい）
-
-- 単位と上方向の軸は、Blender に合わせて自動で変換されます
-- ジョイントは Armature になります
-- ジョイント以外の動きは、USD ファイルを読み続ける Transform Cache コンストレイントになります。読み込んだあとも USD ファイルを消したり動かしたりしないでください
-- 参考：[Blender のマニュアル](https://docs.blender.org/manual/en/5.1/files/import_export/usd.html)
-
-### Houdini
-
-- **メッシュ（SOP）**：USD File Import ノードの File に指定する。編集するときは、ノードの設定で通常のジオメトリに展開（unpack）する
-- **スキンの付いたキャラクター（SOP）**：UsdSkel Character Import ノードの Source を File にして、USD File に指定する
-- **Solaris（LOP）**：Sublayer ノードの File に指定する
-- 参考：[USD File Import](https://www.sidefx.com/docs/houdini/nodes/sop/usdimport.html)、[UsdSkel Character Import](https://www.sidefx.com/docs/houdini/nodes/sop/kinefx--usdcharacterimport.html)、[Sublayer](https://www.sidefx.com/docs/houdini/nodes/lop/sublayer.html)
-
-### Unity
-
-プレリリース版の USD Importer パッケージ（`com.unity.importer.usd`）を使います。テクスチャも一緒に入る `--format usdz` が簡単です。
-
-1. Package Manager で `com.unity.importer.usd` を追加する
-2. `.usdz` をプロジェクトの Assets フォルダに入れる
-
-- `.usda` を使うときは、`--copy-textures` を付けて変換し、`textures` フォルダも一緒に Assets に入れます。そのあと Inspector で Import を有効にします
-- 参考：[USD Importer のマニュアル](https://docs.unity3d.com/Packages/com.unity.importer.usd@1.0/manual/index.html)
-
-### Unreal Engine
-
-1. Edit > Plugins で USD Importer を有効にして、エディターを再起動する
-2. Window > Virtual Production > USD Stage を開く
-3. USD Stage の File > Open でファイルを開く
-4. アセットとして取り込むときは、File > Import Into Level を選ぶ
-
-- 参考：[USD Stage Editor のクイックスタート](https://dev.epicgames.com/documentation/en-us/unreal-engine/usd-stage-editor-quick-start-in-unreal-engine)
 
 ## うまくいかないとき
 
