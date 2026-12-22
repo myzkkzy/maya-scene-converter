@@ -1,11 +1,6 @@
-//! Texture files on disk: finding the files the scene names, and the paths
-//! written to USD (ADR 0019).
+//! Texture files on disk: the paths written to USD (ADR 0019).
 //!
-//! - A path in the scene is looked up as written when it is absolute, and
-//!   otherwise relative to the scene's folder and each folder above it (Maya
-//!   writes paths relative to the project root). When that fails, a file
-//!   with the same name is looked for in those folders and their
-//!   `sourceimages` folders.
+//! - The files that the scene names are found by [`crate::find_files`].
 //! - A file that is found is written relative to the output's folder
 //!   (`./` or `../`), or absolute when no relative path exists (another
 //!   drive). With `--copy-textures` it is copied to `textures/` next to the
@@ -19,6 +14,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
 use crate::error::{Error, Result};
+use crate::find_files::{FileFinder, parent};
 use crate::scene::model::Material;
 
 /// The folder next to the output that `--copy-textures` copies into, and the
@@ -67,6 +63,7 @@ pub fn place_textures(
         }
     }
     let output_dir = parent(output);
+    let mut finder = FileFinder::default();
     let mut assets: HashMap<String, String> = HashMap::new();
     let mut in_package = Names::default();
     let mut packaged = Vec::new();
@@ -78,7 +75,7 @@ pub fn place_textures(
             texture.asset.clone_from(asset);
             continue;
         }
-        let asset = match dirs.iter().find_map(|dir| find(&texture.file, dir)) {
+        let asset = match dirs.iter().find_map(|dir| finder.find(&texture.file, dir)) {
             None => {
                 warnings.push(format!(
                     "texture {} ({}) not found; written as in the scene",
@@ -132,52 +129,6 @@ pub fn place_textures(
         assets.insert(texture.file.clone(), asset);
     }
     Ok(packaged)
-}
-
-/// The absolute, normalized folder that holds `path`.
-pub(crate) fn parent(path: &Path) -> PathBuf {
-    let path = normalize(&std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()));
-    path.parent().map(Path::to_path_buf).unwrap_or(path)
-}
-
-/// The file that the path `file` in a scene names, if it exists (textures and
-/// referenced scenes).
-pub(crate) fn find(file: &str, scene_dir: &Path) -> Option<PathBuf> {
-    let path = PathBuf::from(file.replace('\\', "/"));
-    let found = if path.has_root() {
-        Some(path.clone()).filter(|p| p.is_file())
-    } else {
-        scene_dir
-            .ancestors()
-            .map(|dir| dir.join(&path))
-            .find(|p| p.is_file())
-    };
-    found
-        .or_else(|| {
-            let name = path.file_name()?;
-            scene_dir
-                .ancestors()
-                .flat_map(|dir| [dir.join(name), dir.join("sourceimages").join(name)])
-                .find(|p| p.is_file())
-        })
-        .map(|p| normalize(&std::path::absolute(&p).unwrap_or(p)))
-}
-
-/// Removes `.` and resolves `..` without touching the file system.
-fn normalize(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if !out.pop() {
-                    out.push("..");
-                }
-            }
-            c => out.push(c),
-        }
-    }
-    out
 }
 
 /// `to` relative to the folder `from` (both absolute), written with `/` and
@@ -333,11 +284,6 @@ mod tests {
             relative(Path::new("c:/P/out"), Path::new("C:/p/tex/a.png")).as_deref(),
             Some("../tex/a.png")
         );
-    }
-
-    #[test]
-    fn normalize_resolves_dots() {
-        assert_eq!(normalize(&abs("/p/./a/../b")), abs("/p/b"));
     }
 
     #[test]

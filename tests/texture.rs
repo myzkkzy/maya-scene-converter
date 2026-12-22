@@ -80,6 +80,32 @@ fn copy_textures_copies_next_to_the_output() {
     );
 }
 
+/// Paths of another Windows computer, on every system (#31, ADR 0028).
+#[test]
+fn windows_paths_are_found() {
+    let dir = work_dir("windows_paths");
+    let (text, warnings) = convert("windows_paths.ma", &dir, false);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    // The names as they are on the disk, not as in the scene.
+    let assets: Vec<_> = text
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("asset inputs:file = "))
+        .collect();
+    assert_eq!(
+        assets, ["@../../../tests/fixtures/textures/checker.png@"; 2],
+        "{text}"
+    );
+    // From the referenced scene.
+    assert!(text.contains("def Mesh \"prop_tileShape\""), "{text}");
+
+    // One file, though its name is written in two ways.
+    let dir = work_dir("windows_paths_copy");
+    let (_, warnings) = convert("windows_paths.ma", &dir, true);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let copies = std::fs::read_dir(dir.join("textures")).unwrap().count();
+    assert_eq!(copies, 1);
+}
+
 #[test]
 fn texture_inputs_and_their_scale() {
     let (materials, _) = materials();

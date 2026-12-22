@@ -34,6 +34,7 @@ Maya・Python・OpenUSD を使わずに確かめる（[ADR 0009](adr/0009-no-pyt
 | `face_with_hole.ma` | 四角い穴が 1 つある面 1 枚（頂点 8・ハードエッジ 8、面積 12） |
 | `reference_prop.ma` | 参照される側。グループ `prop` の下の四角形 1 枚と、赤い lambert |
 | `reference_scene.ma` | `reference_prop.ma` を 2 回参照するシーン。`a` は編集で移動、`b` はシーンのグループの下に移し、シーンのカーブで動かし、青い lambert に差し替える |
+| `windows_paths.ma` | 別の Windows の PC のパスで `reference_prop.ma` と `textures/checker.png` を指す四角形 2 枚（ドライブ名・`\` 区切り・大文字と小文字の違い。ADR 0028） |
 
 ### fixture の書き方
 - 1 行目は `//Maya ASCII <版> scene`、`//Name: <ファイル名>`、`//Codeset: 65001`（UTF-8）とし、手書きであることをコメントに書く
