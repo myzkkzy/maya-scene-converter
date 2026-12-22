@@ -53,6 +53,8 @@ M0 開発基盤 → M1 静的メッシュ → M2 マテリアル → M3 スキ�
 - [#26](https://github.com/myzkkzy/maya-scene-converter/issues/26) リファレンス（file -r）を展開する
 - [#27](https://github.com/myzkkzy/maya-scene-converter/issues/27) README と使い方を書く
 - [#28](https://github.com/myzkkzy/maya-scene-converter/issues/28) リリースのワークフローを作る
+- [#65](https://github.com/myzkkzy/maya-scene-converter/issues/65) 敵対的なテストで不具合を洗い出して直す
+- [#67](https://github.com/myzkkzy/maya-scene-converter/issues/67) v0.1.0 をリリースする
 
 ## M7 Linux・macOS 対応
 - [#29](https://github.com/myzkkzy/maya-scene-converter/issues/29) Linux（musl 静的リンク）のビルドと CI を追加する
