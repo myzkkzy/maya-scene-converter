@@ -142,7 +142,7 @@ pub struct SceneInfo {
     pub file_info: Vec<(String, String)>,
     /// `requires` plug-ins and versions.
     pub requires: Vec<(String, String)>,
-    /// `file -r` references (expanded in #26).
+    /// `file -r` references, those in referenced files included (ADR 0024).
     pub references: Vec<FileReference>,
 }
 
@@ -153,6 +153,11 @@ pub struct FileReference {
     pub namespace: Option<String>,
     /// `-rfn`
     pub reference_node: Option<String>,
+    /// The file that was read. `None` when it was not.
+    pub file: Option<std::path::PathBuf>,
+    /// `currentUnit -l` and `-t` of that file.
+    pub linear_unit: Option<String>,
+    pub time_unit: Option<String>,
 }
 
 /// Why [`NodeGraph::find`] found no single node.
@@ -339,6 +344,30 @@ impl NodeGraph {
             destination,
             line,
         });
+    }
+
+    /// Removes a connection. An index left out of the paths is the first
+    /// element, except at the end of `destination` (`-na`): any element.
+    /// Returns whether there was one.
+    pub fn disconnect(&mut self, source: &Plug, destination: &Plug) -> bool {
+        let same = |a: &Plug, b: &Plug, any_last: bool| {
+            let (x, y) = (&a.attr.segments, &b.attr.segments);
+            a.node == b.node
+                && x.len() == y.len()
+                && x.iter().zip(y).enumerate().all(|(i, (p, q))| {
+                    let first = Index::One(0);
+                    p.name == q.name
+                        && (p.index.unwrap_or(first) == q.index.unwrap_or(first)
+                            || (any_last && i + 1 == y.len() && q.index.is_none()))
+                })
+        };
+        let found = self.connections.iter().position(|c| {
+            same(&c.source, source, false) && same(&c.destination, destination, true)
+        });
+        if let Some(i) = found {
+            self.connections.remove(i);
+        }
+        found.is_some()
     }
 
     pub fn connections(&self) -> &[Connection] {

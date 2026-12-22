@@ -21,23 +21,49 @@ use crate::scene::model::{Units, UpAxis};
 pub fn scene_units(graph: &NodeGraph, warnings: &mut Vec<String>) -> Units {
     let defaults = Units::default();
     let info = &graph.info;
-    let meters_per_unit = match info.linear_unit.as_deref() {
+    let scene_length = match info.linear_unit.as_deref() {
         None => defaults.meters_per_unit,
         Some(unit) => meters_per_unit(unit).unwrap_or_else(|| {
             warnings.push(format!("unknown linear unit {unit:?}; using centimeters"));
             defaults.meters_per_unit
         }),
     };
-    let frames_per_second = match info.time_unit.as_deref() {
+    let scene_rate = match info.time_unit.as_deref() {
         None => defaults.frames_per_second,
         Some(unit) => frames_per_second(unit).unwrap_or_else(|| {
             warnings.push(format!("unknown time unit {unit:?}; using film (24 fps)"));
             defaults.frames_per_second
         }),
     };
+    // Maya converts the values of a referenced file; this does not.
+    for reference in &info.references {
+        let other = |unit: &Option<String>, rate: fn(&str) -> Option<f64>, scene: f64| {
+            unit.as_deref()
+                .and_then(rate)
+                .is_some_and(|r| (r - scene).abs() > scene * 1e-6)
+        };
+        for (what, differs) in [
+            (
+                "length",
+                other(&reference.linear_unit, meters_per_unit, scene_length),
+            ),
+            (
+                "time",
+                other(&reference.time_unit, frames_per_second, scene_rate),
+            ),
+        ] {
+            if differs {
+                warnings.push(format!(
+                    "reference {}: its {what} unit differs from the scene's; values are not \
+                     converted",
+                    reference.path
+                ));
+            }
+        }
+    }
     Units {
-        meters_per_unit,
-        frames_per_second,
+        meters_per_unit: scene_length,
+        frames_per_second: scene_rate,
         up_axis: up_axis(graph, warnings),
     }
 }

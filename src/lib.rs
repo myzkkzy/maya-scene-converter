@@ -85,9 +85,18 @@ fn convert_scene(
     if options.copy_textures && placement == Placement::Package {
         warnings.push("--copy-textures has no effect: .usdz files contain their textures".into());
     }
+    // Textures of a referenced file are also looked for around that file.
+    let reference_files: Vec<PathBuf> = built
+        .graph
+        .info
+        .references
+        .iter()
+        .filter_map(|r| r.file.clone())
+        .collect();
     let packaged = texture_files::place_textures(
         &mut materials,
         input,
+        &reference_files,
         output,
         placement,
         copied,
@@ -199,7 +208,7 @@ fn read_scene(input: &Path, kind: InputKind) -> Result<(scene::Built, Vec<String
         doc.statements.len(),
         doc.header.encoding
     );
-    Ok((scene::from_ma(&doc), doc.warnings))
+    Ok((scene::from_ma_file(&doc, input), doc.warnings))
 }
 
 /// Where the output of `input` goes: `-o` as given, `<-o folder>/<name>.<format>`

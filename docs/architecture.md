@@ -22,6 +22,7 @@ src/
     attr.rs          属性パス（.wl[3].w[1] など）と値の型（.ma・.mb で共通）、長い属性名 → 短い属性名
     from_ma.rs       .ma のコマンドを Maya と同じ順番で適用して Node グラフを作る
     from_mb.rs       .mb のチャンクを .ma のコマンドに直し、from_ma で Node グラフを作る（#22）
+    references.rs    file -r の参照先を読み、名前空間を付けて同じグラフに入れる。reference ノードの編集を適用する（#26、ADR 0024）
     model.rs         Hierarchy・Transform（ローカル・ワールド行列）・Mesh・Material（割り当て）・Units・Texture・Skeleton・Skin・Animation
   ma/
     encoding.rs      //Codeset: に従って UTF-8 に変換（ADR 0014）
@@ -178,6 +179,15 @@ skinCluster で変形するメッシュに、UsdSkel の `SkelBindingAPI` を付
 - 読まないチャンク（`ATTR`（addAttr）・`NRBC`（NURBS カーブ）・`CMP#`・`MATR` の xform・メタデータ・知らない型）と、中身が想定と違うチャンクは、読み飛ばして変換を続ける。警告は種類ごとに 1 件にまとめ、件数・属性名（知らない型のノードならノード名。8 個まで）・最初の位置を示す。`-v` では、チャンクごとにタグ・位置・ノード名・属性名を出す
 - 警告の位置は `line N` の代わりに `offset 0x...`（チャンクの位置）で示す
 - 公開サンプルに無いノード型（animCurve・blinn・phong・standardSurface など）は、まだ変換されない
+
+### リファレンス
+`file -r` で参照した .ma / .mb を、名前空間を付けて同じ Node グラフに展開する（[ADR 0024](adr/0024-expand-references.md)）。
+
+- 参照元で加えた変更（`reference` ノードの `.ed`）のうち、親の付け替え・属性の追加・setAttr・接続・切断を適用する。`<reference ノード>.phl[n]` への接続は、それが指す参照先のプラグへの接続に置き換える
+- 見つからない・読めない・アンロードされている参照は、警告して飛ばす。適用できない編集は件数を警告する
+- 参照先の中の警告は、先頭にファイル名を付ける（`prop.ma: line 37: ...`）
+- 単位は参照元のものを使う。単位の違う参照先は、値を換算せずに警告する
+- .mb のシーンが持つ参照は展開しない
 
 ## CLI
 ```

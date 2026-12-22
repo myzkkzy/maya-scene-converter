@@ -47,17 +47,24 @@ pub struct Packaged {
 }
 
 /// Sets [`crate::scene::model::Texture::asset`] of every texture of
-/// `materials` for a scene at `scene` written to `output`. Returns the files to
+/// `materials` for a scene at `scene`, with the files it `references`, written to `output`. Returns the files to
 /// pack for [`Placement::Package`], and nothing otherwise.
 pub fn place_textures(
     materials: &mut [Material],
     scene: &Path,
+    references: &[PathBuf],
     output: &Path,
     placement: Placement,
     copied: &mut CopiedTextures,
     warnings: &mut Vec<String>,
 ) -> Result<Vec<Packaged>> {
-    let scene_dir = parent(scene);
+    let mut dirs = vec![parent(scene)];
+    for file in references {
+        let dir = parent(file);
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
     let output_dir = parent(output);
     let mut assets: HashMap<String, String> = HashMap::new();
     let mut in_package = Names::default();
@@ -70,7 +77,7 @@ pub fn place_textures(
             texture.asset.clone_from(asset);
             continue;
         }
-        let asset = match find(&texture.file, &scene_dir) {
+        let asset = match dirs.iter().find_map(|dir| find(&texture.file, dir)) {
             None => {
                 warnings.push(format!(
                     "texture {} ({}) not found; written as in the scene",
@@ -116,13 +123,14 @@ pub fn place_textures(
 }
 
 /// The absolute, normalized folder that holds `path`.
-fn parent(path: &Path) -> PathBuf {
+pub(crate) fn parent(path: &Path) -> PathBuf {
     let path = normalize(&std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()));
     path.parent().map(Path::to_path_buf).unwrap_or(path)
 }
 
-/// The file that the scene's texture path `file` names, if it exists.
-fn find(file: &str, scene_dir: &Path) -> Option<PathBuf> {
+/// The file that the path `file` in a scene names, if it exists (textures and
+/// referenced scenes).
+pub(crate) fn find(file: &str, scene_dir: &Path) -> Option<PathBuf> {
     let path = PathBuf::from(file.replace('\\', "/"));
     let found = if path.has_root() {
         Some(path.clone()).filter(|p| p.is_file())

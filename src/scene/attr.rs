@@ -249,6 +249,7 @@ pub fn short_name(name: &str) -> &str {
         "objectGroups" => "og",
         "objectGrpCompList" => "gcl",
         "dagSetMembers" => "dsm",
+        "placeHolderList" => "phl",
         "worldMatrix" => "wm",
         "worldInverseMatrix" => "wim",
         "parentMatrix" => "pm",
@@ -292,9 +293,135 @@ pub fn short_name(name: &str) -> &str {
     }
 }
 
+/// The short name of an attribute of a `node_type` node. Also knows the long
+/// names that [`short_name`] leaves out because they depend on the type, and
+/// the components of compounds (`colorR`, `rotatePivotX`). Reference edits
+/// always use long names (ADR 0024).
+pub fn short_name_on(node_type: &str, name: &str) -> String {
+    let known = |name: &str| -> Option<&'static str> {
+        let by_type = match (node_type, name) {
+            ("lambert" | "blinn" | "phong", name) => match name {
+                "color" => "c",
+                "diffuse" => "dc",
+                "transparency" => "it",
+                "incandescence" => "ic",
+                "specularColor" => "sc",
+                "eccentricity" => "ec",
+                "cosinePower" => "cp",
+                "normalCamera" => "n",
+                "outColor" => "oc",
+                _ => return None,
+            },
+            // aiStandardSurface has no such short names (`base_color`).
+            ("standardSurface", name) => match name {
+                "base" => "b",
+                "baseColor" => "bc",
+                "emission" => "e",
+                "emissionColor" => "ec",
+                "metalness" => "m",
+                "specularRoughness" => "sr",
+                "specularIOR" => "sior",
+                "coat" => "ct",
+                "opacity" => "op",
+                "normalCamera" => "n",
+                "outColor" => "oc",
+                _ => return None,
+            },
+            ("file", name) => match name {
+                "fileTextureName" => "ftn",
+                "colorSpace" => "cs",
+                "colorGain" => "cg",
+                "colorOffset" => "co",
+                "alphaGain" => "ag",
+                "alphaOffset" => "ao",
+                "uvTilingMode" => "uvt",
+                "uvCoord" => "uv",
+                "outColor" => "oc",
+                "outAlpha" => "oa",
+                "outTransparency" => "ot",
+                _ => return None,
+            },
+            ("place2dTexture", name) => match name {
+                "repeatUV" => "re",
+                "repeatU" => "reu",
+                "repeatV" => "rev",
+                "offset" => "of",
+                "rotateUV" => "ro",
+                "wrapU" => "wu",
+                "wrapV" => "wv",
+                "mirrorU" => "mu",
+                "mirrorV" => "mv",
+                "coverage" => "c",
+                "translateFrame" => "tf",
+                "rotateFrame" => "rf",
+                "outUV" => "o",
+                _ => return None,
+            },
+            ("bump2d", "bumpInterp") => "bi",
+            ("bump2d", "bumpValue") => "bv",
+            ("bump2d", "outNormal") => "o",
+            ("shadingEngine", "surfaceShader") => "ss",
+            ("transform" | "joint", "shearXY") => "shxy",
+            ("transform" | "joint", "shearXZ") => "shxz",
+            ("transform" | "joint", "shearYZ") => "shyz",
+            ("mesh", "doubleSided") => "ds",
+            ("mesh", "objectGroupId") => "gid",
+            ("skinCluster", "matrix") => "ma",
+            ("skinCluster", "geomMatrix") => "gm",
+            ("skinCluster", "bindPreMatrix") => "pm",
+            ("skinCluster", "weightList") => "wl",
+            ("skinCluster", "weights") => "w",
+            ("skinCluster" | "tweak", "input") => "ip",
+            ("skinCluster" | "tweak" | "groupParts", "inputGeometry") => "ig",
+            ("skinCluster" | "tweak" | "groupParts", "outputGeometry") => "og",
+            ("groupId", "groupId") => "id",
+            (t, "output") if t.starts_with("animCurve") => "o",
+            _ => return None,
+        };
+        Some(by_type)
+    };
+    if let Some(short) = known(name) {
+        return short.to_string();
+    }
+    let short = short_name(name);
+    if short != name {
+        return short.to_string();
+    }
+    // `colorR` -> `cr`, `jointOrientX` -> `jox`, `offsetU` -> `ofu`.
+    if let Some(component) = name.chars().last().filter(|c| "RGBXYZUV".contains(*c)) {
+        let base = &name[..name.len() - 1];
+        let short = known(base).unwrap_or_else(|| short_name(base));
+        if short != base {
+            return format!("{short}{}", component.to_ascii_lowercase());
+        }
+    }
+    name.to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_names_depend_on_the_node_type() {
+        for (node_type, long, short) in [
+            ("lambert", "color", "c"),
+            ("lambert", "colorR", "cr"),
+            ("lambert", "transparencyB", "itb"),
+            ("standardSurface", "baseColorG", "bcg"),
+            ("aiStandardSurface", "baseColor", "baseColor"),
+            ("file", "colorGain", "cg"),
+            ("place2dTexture", "rotateUV", "ro"),
+            ("place2dTexture", "offsetU", "ofu"),
+            ("joint", "jointOrientX", "jox"),
+            ("transform", "rotatePivotTranslateZ", "rptz"),
+            ("transform", "translateX", "tx"),
+            ("transform", "color", "color"),
+            ("transform", "myAttrX", "myAttrX"),
+        ] {
+            assert_eq!(short_name_on(node_type, long), short, "{node_type}.{long}");
+        }
+    }
 
     fn path(text: &str) -> AttrPath {
         AttrPath::parse(text).unwrap()

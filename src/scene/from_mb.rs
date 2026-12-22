@@ -8,24 +8,33 @@ use crate::{ma, mb};
 /// Builds the node graph of a `.mb` file. Warnings about the commands carry
 /// the file offset of the chunk they come from.
 pub fn from_mb(doc: &mb::Document) -> Built {
-    let converted = mb::reader::to_statements(doc);
-    let ma_doc = ma::Document {
-        header: ma::Header {
-            maya_version: doc.header.maya_version.clone(),
-            ..ma::Header::default()
-        },
-        statements: converted.statements,
-        warnings: Vec::new(),
-    };
+    let ma_doc = to_ma(doc);
     let mut built = from_ma(&ma_doc);
-    let mut warnings = converted.warnings;
+    let mut warnings = ma_doc.warnings;
+    warnings.drain(..doc.warnings.len());
     warnings.extend(built.warnings.iter().map(|w| line_to_offset(w)));
     built.warnings = warnings;
     built
 }
 
+/// The commands a `.ma` file would hold, with all warnings of the reader.
+/// Their lines are chunk offsets.
+pub(super) fn to_ma(doc: &mb::Document) -> ma::Document {
+    let converted = mb::reader::to_statements(doc);
+    let mut warnings = doc.warnings.clone();
+    warnings.extend(converted.warnings);
+    ma::Document {
+        header: ma::Header {
+            maya_version: doc.header.maya_version.clone(),
+            ..ma::Header::default()
+        },
+        statements: converted.statements,
+        warnings,
+    }
+}
+
 /// `line N: ...` (the statement's chunk offset) to `offset 0xN: ...`.
-fn line_to_offset(warning: &str) -> String {
+pub(super) fn line_to_offset(warning: &str) -> String {
     warning
         .strip_prefix("line ")
         .and_then(|rest| rest.split_once(": "))

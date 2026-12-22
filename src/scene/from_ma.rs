@@ -5,8 +5,13 @@
 //! `setAttr` / `addAttr` / `rename -uid` apply to it.
 
 use super::attr::{AttrPath, Index, Value};
-use super::graph::{AddedAttr, AttrEntry, FileReference, NodeGraph, NodeId, Plug};
-use crate::ma::{Command, Document, Flag};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use super::graph::{AddedAttr, AttrEntry, FindError, NodeGraph, NodeId, Plug};
+use super::references::{EDITS_TYPE, Loaded, Scope};
+use crate::ma::{AttrData, Command, Document, Flag};
 
 /// The graph and the problems found while building it (unknown nodes, bad
 /// attribute paths, ...). Each warning starts with `line N:`.
@@ -17,11 +22,31 @@ pub struct Built {
 }
 
 /// Builds the node graph of `doc`. Commands that cannot be applied are
-/// skipped with a warning; building never fails.
+/// skipped with a warning; building never fails. References are recorded but
+/// not read; see [`from_ma_file`].
 pub fn from_ma(doc: &Document) -> Built {
+    build(doc, None)
+}
+
+/// Like [`from_ma`] for the file at `path`, with the contents of the files it
+/// references (ADR 0024). References that cannot be read are warnings.
+pub fn from_ma_file(doc: &Document, path: &Path) -> Built {
+    build(doc, Some(path.to_path_buf()))
+}
+
+fn build(doc: &Document, path: Option<PathBuf>) -> Built {
     let mut b = Builder {
         built: Built::default(),
         current: None,
+        scopes: vec![Scope {
+            path,
+            ..Scope::default()
+        }],
+        shared: HashSet::new(),
+        unloaded: HashMap::new(),
+        expanded_nodes: HashSet::new(),
+        files: HashMap::new(),
+        placeholders: HashMap::new(),
     };
     b.built.graph.info.maya_version = doc.header.maya_version.clone();
     for statement in &doc.statements {
@@ -30,10 +55,22 @@ pub fn from_ma(doc: &Document) -> Built {
     b.built
 }
 
-struct Builder {
-    built: Built,
+pub(super) struct Builder {
+    pub(super) built: Built,
     /// The node `setAttr ".x"` applies to.
-    current: Option<NodeId>,
+    pub(super) current: Option<NodeId>,
+    /// The scene, then the referenced files being applied, innermost last.
+    pub(super) scopes: Vec<Scope>,
+    /// `createNode -s`: nodes that every scene has, without a namespace.
+    shared: HashSet<NodeId>,
+    /// Reference nodes and whether their reference is unloaded.
+    pub(super) unloaded: HashMap<String, bool>,
+    /// Names of the reference nodes whose files were read.
+    pub(super) expanded_nodes: HashSet<String>,
+    /// Referenced files read so far.
+    pub(super) files: HashMap<PathBuf, Rc<Loaded>>,
+    /// Elements of `placeHolderList` and the plugs they stand for.
+    pub(super) placeholders: HashMap<Plug, Plug>,
 }
 
 impl Builder {
@@ -41,12 +78,21 @@ impl Builder {
         &mut self.built.graph
     }
 
-    fn warn(&mut self, line: u32, message: String) {
-        self.built.warnings.push(format!("line {line}: {message}"));
+    pub(super) fn scope(&self) -> &Scope {
+        self.scopes.last().expect("the scene itself")
     }
 
-    fn apply(&mut self, line: u32, command: &Command) {
+    pub(super) fn warn(&mut self, line: u32, message: String) {
+        let label = &self.scope().label;
+        let warning = format!("{label}line {line}: {message}");
+        self.built.warnings.push(warning);
+    }
+
+    pub(super) fn apply(&mut self, line: u32, command: &Command) {
         match command {
+            // The settings of a referenced file do not apply to the scene.
+            Command::Requires { .. } | Command::CurrentUnit { .. } | Command::FileInfo { .. }
+                if self.scopes.len() > 1 => {}
             Command::Requires {
                 plugin, version, ..
             } => self
@@ -81,11 +127,9 @@ impl Builder {
                 flags,
             } => {
                 if *reference {
-                    self.graph().info.references.push(FileReference {
-                        path: path.clone(),
-                        namespace: flag_string(flags, &["ns", "namespace"]),
-                        reference_node: flag_string(flags, &["rfn", "referenceNode"]),
-                    });
+                    self.reference(line, path, flags);
+                } else {
+                    self.reference_info(flags);
                 }
             }
             Command::CreateNode {
@@ -101,6 +145,12 @@ impl Builder {
                 let Some((node, path)) = self.target(line, &set.attr) else {
                     return;
                 };
+                if let AttrData::Raw { ty, values } = &set.data {
+                    // Without the referenced nodes there is nothing to edit.
+                    if ty == EDITS_TYPE && self.expanded(node) {
+                        self.reference_edits(line, values);
+                    }
+                }
                 self.graph().node_mut(node).attrs.push(AttrEntry {
                     path,
                     size: set.size,
@@ -151,6 +201,7 @@ impl Builder {
     ) {
         if let (true, Some(name)) = (shared, name) {
             if let Ok(existing) = self.graph().find(name) {
+                self.shared.insert(existing);
                 let node = self.graph().node_mut(existing);
                 if node.implicit {
                     node.node_type = node_type.to_string();
@@ -171,18 +222,22 @@ impl Builder {
             None => None,
         };
         let name = match name {
-            Some(n) => n.to_string(),
+            Some(n) if shared => n.to_string(),
+            Some(n) => self.scope().name(n),
             None => self.generated_name(node_type),
         };
         let id = self.graph().add_node(&name, node_type, parent_id);
+        if shared {
+            self.shared.insert(id);
+        }
         self.current = Some(id);
     }
 
     /// Maya names an unnamed node `<type>1`, `<type>2`, ...
     fn generated_name(&mut self, node_type: &str) -> String {
         (1..)
-            .map(|n| format!("{node_type}{n}"))
-            .find(|n| self.graph().find(n).is_err())
+            .map(|n| self.scope().name(&format!("{node_type}{n}")))
+            .find(|n| self.built.graph.find(n).is_err())
             .expect("an unused name exists")
     }
 
@@ -198,7 +253,8 @@ impl Builder {
             return;
         };
         if let Some(to) = to {
-            self.graph().rename(id, to);
+            let to = self.scope().name(to);
+            self.graph().rename(id, &to);
         }
         if let Some(uid) = uid {
             self.graph().node_mut(id).uid = Some(uid.to_string());
@@ -206,11 +262,27 @@ impl Builder {
     }
 
     fn connect(&mut self, line: u32, source: &str, destination: &str, next_available: bool) {
-        let (Some(source), Some(mut destination)) =
+        let (Some(source), Some(destination)) =
             (self.plug(line, source), self.plug(line, destination))
         else {
             return;
         };
+        let (Some(source), Some(destination)) = (
+            self.follow_placeholder(source),
+            self.follow_placeholder(destination),
+        ) else {
+            return;
+        };
+        self.connect_plugs(line, source, destination, next_available);
+    }
+
+    pub(super) fn connect_plugs(
+        &mut self,
+        line: u32,
+        source: Plug,
+        mut destination: Plug,
+        next_available: bool,
+    ) {
         if next_available {
             let index = self
                 .graph()
@@ -293,7 +365,7 @@ impl Builder {
     /// Finds a node by name. A missing `:name` is a Maya default node and is
     /// created implicitly; anything else that is missing is a warning.
     fn resolve(&mut self, line: u32, name: &str) -> Option<NodeId> {
-        match self.graph().find(name) {
+        match self.lookup(name) {
             Ok(id) => Some(id),
             Err(_) if name.starts_with(':') && !name.contains('|') => {
                 Some(self.graph().add_implicit_node(name))
@@ -306,8 +378,35 @@ impl Builder {
     }
 }
 
+impl Builder {
+    /// Finds a node by the name the current file uses. In a referenced file
+    /// that is a node of the file, or else one that every scene has.
+    pub(super) fn lookup(&self, name: &str) -> Result<NodeId, FindError> {
+        let graph = &self.built.graph;
+        if self.scope().prefix.is_empty() {
+            return graph.find(name);
+        }
+        graph.find(&self.scope().name(name)).or_else(|e| {
+            graph
+                .find(name)
+                .ok()
+                .filter(|&id| self.shared.contains(&id) || graph.node(id).implicit)
+                .ok_or(match e {
+                    FindError::NotFound(_) => FindError::NotFound(name.to_string()),
+                    FindError::Ambiguous(_) => FindError::Ambiguous(name.to_string()),
+                })
+        })
+    }
+
+    /// Whether the reference of the reference node `node` was read.
+    fn expanded(&self, node: NodeId) -> bool {
+        let name = &self.built.graph.node(node).name;
+        self.expanded_nodes.contains(name)
+    }
+}
+
 /// The first argument of the last flag named one of `keys`.
-fn flag_string(flags: &[Flag], keys: &[&str]) -> Option<String> {
+pub(super) fn flag_string(flags: &[Flag], keys: &[&str]) -> Option<String> {
     flags
         .iter()
         .rev()

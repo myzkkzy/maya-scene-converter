@@ -32,6 +32,8 @@ Maya・Python・OpenUSD を使わずに確かめる（[ADR 0009](adr/0009-no-pyt
 | `plane.ma` | 2×2 分割の平面（頂点 9・ソフトエッジ 12・四角形 4・UV 9） |
 | `uv_sets.ma` | UV セットが 2 つ（`map1`・`lightmap`）ある四角形 1 枚 |
 | `face_with_hole.ma` | 四角い穴が 1 つある面 1 枚（頂点 8・ハードエッジ 8、面積 12） |
+| `reference_prop.ma` | 参照される側。グループ `prop` の下の四角形 1 枚と、赤い lambert |
+| `reference_scene.ma` | `reference_prop.ma` を 2 回参照するシーン。`a` は編集で移動、`b` はシーンのグループの下に移し、シーンのカーブで動かし、青い lambert に差し替える |
 
 ### fixture の書き方
 - 1 行目は `//Maya ASCII <版> scene`、`//Name: <ファイル名>`、`//Codeset: 65001`（UTF-8）とし、手書きであることをコメントに書く
@@ -73,11 +75,14 @@ cargo test --test samples -- --ignored --nocapture
 | `MayaMbParser/skin.mb` | .mb（FOR8） | joint 4 本にスキンした polySphere の球。形のデータは無い（349 チャンク、時間の単位は ntscf） | 2020 | 同上 | MIT |
 | `MayaMbParser/connected_file_owner_delete.mb` | .mb（FOR8） | lambert と file テクスチャを付けた polyPlane 2 枚。形のデータは無い（313 チャンク） | 2026 | 同上 | MIT |
 | `MayaMbParser/file_owner_delete.mb` | .mb（FOR8） | file ノード 2 つだけのシーン（199 チャンク） | 2026 | 同上 | MIT |
+| `pyblish-starter/animation.ma` | .ma | リグ（`cube_rig.ma`。リポジトリには無い）を参照し、コントローラーをカーブで動かすシーン。リファレンスの編集 10 件 | 2015 | [pyblish/pyblish-starter 0.2.2](https://github.com/pyblish/pyblish-starter/tree/0.2.2/examples/maya/scenes) | MIT |
+| `pyblish-starter/rig.ma` | .ma | 参照した立方体（モデルは置いていない）を joint 1 本で変形するリグ。上のシーンのリグの別の版で、一番上のグループの名前が違う | 2015 | 同上 | MIT |
 
-- `samples/public/` の下に、入手元ごとのフォルダ（`maya-usd/`・`MayaMbParser/`）を作って置く。URL のタグの `tree` を `raw` に変え、ファイル名を足したものがダウンロードの URL
+- `samples/public/` の下に、入手元ごとのフォルダ（`maya-usd/`・`MayaMbParser/`・`pyblish-starter/`）を作って置く。URL のタグの `tree` を `raw` に変え、ファイル名を足したものがダウンロードの URL
 - 同じシーンの .ma が公開されているものは見つからなかった
 - 内容は、[#22](https://github.com/myzkkzy/maya-scene-converter/issues/22) で Node グラフにして確かめた。「形のデータは無い」メッシュは、.ma と同じくヒストリーを評価しないので変換されない（[ADR 0006](adr/0006-construction-history-not-evaluated.md)）
-- SHA-256：`rig.anim.mb` a3650849…、`rig.layout.mb` 4da6f75a…、`sphere.mb` 9cedb2fb…、`skin.mb` 898dc101…、`connected_file_owner_delete.mb` 69c5752a…、`file_owner_delete.mb` b193a81d…（先頭 8 桁）
+- SHA-256：`rig.anim.mb` a3650849…、`rig.layout.mb` 4da6f75a…、`sphere.mb` 9cedb2fb…、`skin.mb` 898dc101…、`connected_file_owner_delete.mb` 69c5752a…、`file_owner_delete.mb` b193a81d…、`animation.ma` b1f729cb…、`rig.ma` 63d67eef…（先頭 8 桁）
+- `pyblish-starter/` は、リファレンス（[ADR 0024](adr/0024-expand-references.md)）を確かめるためのもの。`rig.ma` を `public/cube_rig/v001/cube_rig.ma` に写し、グループの名前 `rig_GRP` を `cubeRig_GRP` に変えると、編集 10 件のうち 9 件が適用される（残りはモデルのメッシュへの接続）
 
 ```powershell
 $env:MSC_SAMPLES_DIR = "samples/public"
