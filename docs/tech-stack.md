@@ -27,7 +27,6 @@
 | `thiserror` | ライブラリ側のエラー型 | [#3](https://github.com/myzkkzy/maya-scene-converter/issues/3) |
 | `log` / `env_logger` | ログ・警告 | [#3](https://github.com/myzkkzy/maya-scene-converter/issues/3) |
 | `glam` | 行列・ベクトル・クォータニオン（f64 版を使う） | [#9](https://github.com/myzkkzy/maya-scene-converter/issues/9) |
-| `walkdir` | フォルダ一括変換 | [#25](https://github.com/myzkkzy/maya-scene-converter/issues/25) |
 | `encoding_rs` | .ma を `//Codeset:` に従って UTF-8 に変換（Shift_JIS など。[ADR 0014](adr/0014-utf8-internally.md)） | [#7](https://github.com/myzkkzy/maya-scene-converter/issues/7) |
 
 テスト用（dev-dependencies）：`pretty_assertions`、`tempfile`

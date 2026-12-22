@@ -48,8 +48,17 @@ pub enum Error {
     #[error("{0}: too large for a .usdz file (4 GiB, 65535 files)")]
     PackageTooLarge(PathBuf),
 
-    #[error("{0} is not implemented yet")]
-    NotImplemented(&'static str),
+    #[error("the input is a folder: {0}")]
+    InputIsFolder(PathBuf),
+
+    #[error("the input is a folder, so the output must be a folder too: {0}")]
+    OutputNotFolder(PathBuf),
+
+    #[error("no .ma or .mb files in {path}{hint}")]
+    NoScenes { path: PathBuf, hint: &'static str },
+
+    #[error("{0}: internal error (this is a bug in msc)")]
+    Internal(PathBuf),
 }
 
 impl Error {
