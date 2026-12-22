@@ -51,7 +51,23 @@ main は常にビルドとテストが通る状態に保つ。main へ直接コ�
 PR はスカッシュマージするので、**PR のタイトルも Conventional Commits の形にする**（main の履歴は 1 PR＝1 コミット）。
 
 ## バージョン
-SemVer に従う。`feat` → minor、`fix` → patch、破壊的変更 → major（1.0.0 までは minor を上げる）。Cargo.toml の `version` とタグを一致させる。v0.1.0 のリリース（M6）までは `0.1.0-dev` とする。
+SemVer に従う。`feat` → minor、`fix` → patch、破壊的変更 → major（1.0.0 までは minor を上げる）。Cargo.toml の `version` とタグを一致させる。試しのリリースは `0.1.0-rc.1` のように書く。
+
+## リリース
+[ADR 0026](adr/0026-release-by-tag.md) に従う。
+1. `Cargo.toml` の `version` を上げる PR を出してマージする（`cargo build` で `Cargo.lock` も更新する）。タイトルは `build: バージョンを <版> に上げる`
+2. main の CI が通ったら、ユーザーがそのコミットにタグを付けて push する
+
+   ```powershell
+   git switch main
+   git pull
+   git tag v0.1.0-rc.1
+   git push origin v0.1.0-rc.1
+   ```
+3. `release.yml` が zip とリリースノートを作り、GitHub Releases に公開する。`-` の付く版は prerelease になる
+4. 公開された zip をダウンロードして、`msc.exe` で変換できることを確かめる
+
+公開せずに確かめるときは、Actions の Release を手動で実行する（zip とノートが artifact に残る）。
 
 ## Rust のバージョン
 - 使う Rust の版は [rust-toolchain.toml](../rust-toolchain.toml) で固定する（[ADR 0013](adr/0013-pin-rust-toolchain.md)）。リポジトリの中で `cargo` を実行すると、rustup がこの版を自動で使う（無ければインストールする）
@@ -83,7 +99,7 @@ cargo test
 | ワークフロー | 動くとき | 内容 | issue |
 |---|---|---|---|
 | `ci.yml` | PR・main への push | windows-latest で fmt / clippy / test / release ビルド | [#4](https://github.com/myzkkzy/maya-scene-converter/issues/4) |
-| `release.yml` | `v*` タグ | Windows 用 `msc.exe` を zip にして GitHub Releases に添付 | [#28](https://github.com/myzkkzy/maya-scene-converter/issues/28) |
+| `release.yml` | `v*` タグ | Windows 用 `msc.exe` を zip にし、リリースノートを付けて GitHub Releases に公開（関係するファイルを変える PR と手動実行では、公開せずに zip とノートだけを作る） | [#28](https://github.com/myzkkzy/maya-scene-converter/issues/28) |
 
 Linux・macOS は M7（[#29](https://github.com/myzkkzy/maya-scene-converter/issues/29)、[#30](https://github.com/myzkkzy/maya-scene-converter/issues/30)）で追加する。
 

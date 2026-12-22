@@ -52,6 +52,7 @@ Windows（64 ビット）で動きます。
 
 1. [Releases](https://github.com/myzkkzy/maya-scene-converter/releases) から zip をダウンロードして展開する（最初のリリース v0.1.0 は準備中です）
 2. `msc.exe` を好きなフォルダに置く
+   - 署名をしていないので、初めて実行するときに Windows の警告（SmartScreen）が出ることがあります
 3. そのフォルダを PowerShell で開き、動くことを確かめる
 
 ```powershell
@@ -190,5 +191,9 @@ Blender 5.3 で確認しています。
 ## 開発者向け
 
 設計・テスト・開発の進め方は [docs/README.md](docs/README.md)、これからの予定は [docs/roadmap.md](docs/roadmap.md) にあります。
+
+## ライセンス
+
+[MIT](LICENSE) です。配布する zip には、組み込んでいるライブラリのライセンスも入っています。
 
 Maya は Autodesk, Inc. の商標です。このツールは Autodesk とは関係がありません。
