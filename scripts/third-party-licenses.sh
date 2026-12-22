@@ -12,7 +12,7 @@ echo "msc includes the following third-party software."
 echo "The licenses of the Rust standard library are in RUST-STD-LICENSES.html."
 
 # `{p}` is "name vX.Y.Z", with a path in parentheses for msc itself.
-crates=$(cargo tree --locked --edges normal,no-proc-macro --target "$target" \
+crates=$(cargo tree --color never --locked --edges normal,no-proc-macro --target "$target" \
   --prefix none --format '{p}|{l}' | sed 's/ (\*)$//' | sort -u)
 while IFS='|' read -r package license; do
   [[ $package != *'('* ]] || continue
