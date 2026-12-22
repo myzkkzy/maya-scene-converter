@@ -328,8 +328,9 @@ pub fn set_units(layer: &mut Layer, units: &Units) {
 }
 
 /// Whether `t` is written: it is a joint, or has a mesh or a joint below it.
+/// Without skeletons (`--no-skin`) joints are transforms like any other.
 fn has_content(t: &Transform, ctx: &Context) -> bool {
-    t.kind == TransformKind::Joint
+    (t.kind == TransformKind::Joint && !ctx.skeletons.is_empty())
         || t.shapes.iter().any(|id| ctx.meshes.contains_key(id))
         || t.children.iter().any(|c| has_content(c, ctx))
 }

@@ -289,6 +289,39 @@ fn no_anim_writes_the_scene_without_animation() {
     assert!(text.contains(r#"def Skeleton "#), "{text}");
 }
 
+#[test]
+fn no_skin_writes_the_meshes_without_skeletons() {
+    let text = convert_anim("skin_none", &["--no-skin"]);
+    for absent in ["Skel", "skel:", "joint"] {
+        assert!(!text.contains(absent), "{absent}:\n{text}");
+    }
+    assert!(text.contains("def Mesh \"bodyShape\""), "{text}");
+    // The transform above the mesh keeps its animation.
+    assert!(text.contains("xformOp:transform.timeSamples"), "{text}");
+}
+
+#[test]
+fn no_skin_keeps_meshes_below_joints_in_place() {
+    let dir = work_dir("skin_none_parented");
+    let input = dir.join("prop.ma");
+    let scene = std::fs::read_to_string(common::fixture("cube.ma")).unwrap();
+    let cube = "createNode transform -n \"pCube1\"";
+    assert!(scene.contains(cube));
+    let scene = scene.replace(
+        cube,
+        "createNode joint -n \"hand\";\n\tsetAttr \".t\" -type \"double3\" 0 7 0 ;\n\
+         createNode joint -n \"finger\" -p \"hand\";\n\
+         createNode transform -n \"pCube1\" -p \"hand\"",
+    );
+    std::fs::write(&input, scene).unwrap();
+    let o = msc(&[input.to_str().unwrap(), "--no-skin"]);
+    assert_eq!(o.status.code(), Some(0), "{}", stderr(&o));
+    let text = std::fs::read_to_string(dir.join("prop.usda")).unwrap();
+    assert!(text.contains("def Xform \"hand\""), "{text}");
+    assert!(text.contains("(0, 7, 0, 1)"), "{text}");
+    assert!(!text.contains("finger") && !text.contains("Skel"), "{text}");
+}
+
 /// A 4-byte wide IFF chunk: tag, size, data, padding.
 fn chunk(tag: &[u8; 4], data: &[u8]) -> Vec<u8> {
     let mut out = tag.to_vec();

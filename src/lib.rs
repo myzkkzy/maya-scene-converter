@@ -72,8 +72,11 @@ fn convert_scene(
     let hierarchy = build::dag::build_hierarchy(&built.graph, &mut warnings);
     let mut meshes = build::mesh::build_meshes(&built.graph, &mut warnings);
     let mut materials = build::shading::assign_materials(&built.graph, &mut meshes, &mut warnings);
-    let skeletons = build::skin::build_skeletons(&built.graph, &hierarchy, &meshes, &mut warnings);
-    build::skin::bind_skins(&built.graph, &skeletons, &mut meshes, &mut warnings);
+    let mut skeletons = Vec::new();
+    if options.skinning {
+        skeletons = build::skin::build_skeletons(&built.graph, &hierarchy, &meshes, &mut warnings);
+        build::skin::bind_skins(&built.graph, &skeletons, &mut meshes, &mut warnings);
+    }
     let placement = match options.format {
         OutputFormat::Usdz => Placement::Package,
         OutputFormat::Usda if options.copy_textures => Placement::Copy,
