@@ -42,6 +42,12 @@ pub enum Error {
     #[error("the output would overwrite the input: {0}")]
     OutputIsInput(PathBuf),
 
+    #[error("{path}: the file name must {} with --format {format}", if *.format == "usdz" { "end in .usdz" } else { "not end in .usdz" })]
+    OutputExtension { path: PathBuf, format: &'static str },
+
+    #[error("{0}: too large for a .usdz file (4 GiB, 65535 files)")]
+    PackageTooLarge(PathBuf),
+
     #[error("{0} is not implemented yet")]
     NotImplemented(&'static str),
 }

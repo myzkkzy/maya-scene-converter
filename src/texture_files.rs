@@ -10,6 +10,8 @@
 //!   (`./` or `../`), or absolute when no relative path exists (another
 //!   drive). With `--copy-textures` it is copied to `textures/` next to the
 //!   output and written as `./textures/<name>`.
+//! - For `.usdz` output it goes into the package as `textures/<name>` and is
+//!   written as `./textures/<name>` (ADR 0023).
 //! - A file that is not found is written as in the scene, with a warning.
 
 use std::collections::{HashMap, HashSet};
@@ -18,23 +20,47 @@ use std::path::{Component, Path, PathBuf};
 use crate::error::{Error, Result};
 use crate::scene::model::Material;
 
-/// The folder next to the output that `--copy-textures` copies into.
+/// The folder next to the output that `--copy-textures` copies into, and the
+/// folder of the textures in a `.usdz` package.
 pub const COPY_DIR: &str = "textures";
 
+/// Extensions of the images that the usdz specification allows.
+const USDZ_IMAGES: [&str; 5] = ["png", "jpg", "jpeg", "exr", "avif"];
+
+/// What to do with the texture files that are found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Placement {
+    /// Leave them where they are.
+    Reference,
+    /// Copy them next to the output (`--copy-textures`).
+    Copy,
+    /// Put them into the `.usdz` package.
+    Package,
+}
+
+/// A texture file that goes into the `.usdz` package.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Packaged {
+    /// Path in the package.
+    pub name: String,
+    pub source: PathBuf,
+}
+
 /// Sets [`crate::scene::model::Texture::asset`] of every texture of
-/// `materials` for a scene at `scene` written to `output`, copying the files
-/// when `copy` is set.
+/// `materials` for a scene at `scene` written to `output`. Returns the files to
+/// pack for [`Placement::Package`], and nothing otherwise.
 pub fn place_textures(
     materials: &mut [Material],
     scene: &Path,
     output: &Path,
-    copy: bool,
+    placement: Placement,
     warnings: &mut Vec<String>,
-) -> Result<()> {
+) -> Result<Vec<Packaged>> {
     let scene_dir = parent(scene);
     let output_dir = parent(output);
     let mut assets: HashMap<String, String> = HashMap::new();
     let mut copies = Copies::default();
+    let mut packaged = Vec::new();
     let textures = materials
         .iter_mut()
         .flat_map(|m| m.surface.textures.iter_mut());
@@ -51,14 +77,40 @@ pub fn place_textures(
                 ));
                 texture.file.replace('\\', "/")
             }
-            Some(source) if copy => copies.copy(&source, &output_dir)?,
-            Some(source) => relative(&output_dir, &source)
-                .unwrap_or_else(|| source.to_string_lossy().replace('\\', "/")),
+            Some(source) => match placement {
+                Placement::Reference => relative(&output_dir, &source)
+                    .unwrap_or_else(|| source.to_string_lossy().replace('\\', "/")),
+                Placement::Copy => {
+                    let (name, new) = copies.name(&source);
+                    if new {
+                        copy(&source, &output_dir, &name)?;
+                    }
+                    format!("./{COPY_DIR}/{name}")
+                }
+                Placement::Package => {
+                    let (name, new) = copies.name(&source);
+                    if new {
+                        let ext = source.extension().unwrap_or_default().to_string_lossy();
+                        if !USDZ_IMAGES.iter().any(|e| ext.eq_ignore_ascii_case(e)) {
+                            warnings.push(format!(
+                                "texture {} ({}) is not a png, jpg, exr or avif file; it is \
+                                 packed, but not every application can show it",
+                                texture.file, texture.name
+                            ));
+                        }
+                        packaged.push(Packaged {
+                            name: format!("{COPY_DIR}/{name}"),
+                            source,
+                        });
+                    }
+                    format!("./{COPY_DIR}/{name}")
+                }
+            },
         };
         texture.asset.clone_from(&asset);
         assets.insert(texture.file.clone(), asset);
     }
-    Ok(())
+    Ok(packaged)
 }
 
 /// The absolute, normalized folder that holds `path`.
@@ -146,7 +198,28 @@ fn same_component(a: &Component, b: &Component) -> bool {
     }
 }
 
-/// Files copied by `--copy-textures`, so each source is copied once and
+/// Copies `source` to `textures/<name>` in `output_dir`.
+fn copy(source: &Path, output_dir: &Path, name: &str) -> Result<()> {
+    let dir = output_dir.join(COPY_DIR);
+    let destination = dir.join(name);
+    std::fs::create_dir_all(&dir).map_err(|e| Error::Write {
+        path: dir.clone(),
+        source: e,
+    })?;
+    let same = match (source.canonicalize(), destination.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    };
+    if !same {
+        std::fs::copy(source, &destination).map_err(|e| Error::Write {
+            path: destination,
+            source: e,
+        })?;
+    }
+    Ok(())
+}
+
+/// Names of the files copied or packed, so each source is used once and
 /// different files with the same name get different names.
 #[derive(Default)]
 struct Copies {
@@ -155,31 +228,17 @@ struct Copies {
 }
 
 impl Copies {
-    /// Copies `source` into `textures/` in `output_dir` and returns its USD
-    /// path.
-    fn copy(&mut self, source: &Path, output_dir: &Path) -> Result<String> {
+    /// The name for `source`, and whether this is its first use.
+    fn name(&mut self, source: &Path) -> (String, bool) {
         let key = source
             .canonicalize()
             .unwrap_or_else(|_| source.to_path_buf());
         if let Some(name) = self.names.get(&key) {
-            return Ok(format!("./{COPY_DIR}/{name}"));
+            return (name.clone(), false);
         }
         let name = self.free_name(source);
-        let dir = output_dir.join(COPY_DIR);
-        let destination = dir.join(&name);
-        std::fs::create_dir_all(&dir).map_err(|e| Error::Write {
-            path: dir.clone(),
-            source: e,
-        })?;
-        let same = destination.canonicalize().is_ok_and(|d| d == key);
-        if !same {
-            std::fs::copy(source, &destination).map_err(|e| Error::Write {
-                path: destination.clone(),
-                source: e,
-            })?;
-        }
         self.names.insert(key, name.clone());
-        Ok(format!("./{COPY_DIR}/{name}"))
+        (name, true)
     }
 
     /// `source`'s file name, or `<stem>_1.<ext>`, ... when it is taken.

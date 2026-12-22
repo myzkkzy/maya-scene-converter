@@ -28,7 +28,6 @@
 | `log` / `env_logger` | ログ・警告 | [#3](https://github.com/myzkkzy/maya-scene-converter/issues/3) |
 | `glam` | 行列・ベクトル・クォータニオン（f64 版を使う） | [#9](https://github.com/myzkkzy/maya-scene-converter/issues/9) |
 | `walkdir` | フォルダ一括変換 | [#25](https://github.com/myzkkzy/maya-scene-converter/issues/25) |
-| `zip`（stored のみ、圧縮機能は無効） | usdz | [#24](https://github.com/myzkkzy/maya-scene-converter/issues/24) |
 | `encoding_rs` | .ma を `//Codeset:` に従って UTF-8 に変換（Shift_JIS など。[ADR 0014](adr/0014-utf8-internally.md)） | [#7](https://github.com/myzkkzy/maya-scene-converter/issues/7) |
 
 テスト用（dev-dependencies）：`pretty_assertions`、`tempfile`
@@ -39,6 +38,7 @@
 | Maya / mayapy / Maya API | Maya のない環境で動かすため（[ADR 0003](adr/0003-parse-ma-mb-without-maya.md)） |
 | OpenUSD（C++ / Python） | ビルドが重く、単一バイナリにしにくい。.usda は自前で書ける（[ADR 0002](adr/0002-write-usda-without-openusd.md)） |
 | FBX SDK | 出力が USD のため不要。ライセンス上も同梱しにくい |
+| `zip` crate | usdz に要るのは無圧縮の書き出しだけなので、自前で書く（[ADR 0023](adr/0023-usdz-package.md)） |
 | Python（実行時・検証時とも） | 実行環境に依存させないため（[ADR 0009](adr/0009-no-python-in-verification.md)） |
 
 ## 検討して選ばなかった言語
