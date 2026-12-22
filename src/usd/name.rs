@@ -4,7 +4,7 @@
 //! versions also accept Unicode identifiers, but older readers do not, so only
 //! ASCII is written (ADR 0015).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// Makes `raw` a valid USD identifier: every character that is not an ASCII
 /// letter, digit or `_` becomes `_`, and a leading digit gets a `_` prefix.
@@ -28,6 +28,8 @@ pub fn sanitize(raw: &str) -> String {
 #[derive(Debug, Default)]
 pub struct NameRegistry {
     taken: HashSet<String>,
+    /// The suffix to try next for each name that was taken.
+    next: HashMap<String, u32>,
 }
 
 impl NameRegistry {
@@ -38,14 +40,18 @@ impl NameRegistry {
     /// Returns the sanitized, unique name for `raw` and reserves it.
     pub fn unique(&mut self, raw: &str) -> String {
         let base = sanitize(raw);
-        let mut name = base.clone();
-        let mut n = 1u32;
-        while self.taken.contains(&name) {
-            name = format!("{base}_{n}");
-            n += 1;
+        if self.taken.insert(base.clone()) {
+            return base;
         }
-        self.taken.insert(name.clone());
-        name
+        // Names are never given back, so the smaller suffixes stay taken.
+        let n = self.next.entry(base.clone()).or_insert(1);
+        loop {
+            let name = format!("{base}_{n}");
+            *n += 1;
+            if self.taken.insert(name.clone()) {
+                return name;
+            }
+        }
     }
 }
 

@@ -11,7 +11,11 @@ pub enum Error {
     #[error("unsupported input (expected a .ma file, a .mb file or a folder): {0}")]
     UnsupportedInput(PathBuf),
 
-    #[error("invalid frame range {0:?} (expected START:END with START <= END, e.g. 1:120)")]
+    #[error(
+        "invalid frame range {0:?} (expected START:END with START <= END, e.g. 1:120, \
+         and at most {max} frames)",
+        max = crate::options::MAX_FRAMES
+    )]
     InvalidFrameRange(String),
 
     #[error("cannot read {path}: {source}")]
@@ -42,7 +46,10 @@ pub enum Error {
     #[error("the output would overwrite the input: {0}")]
     OutputIsInput(PathBuf),
 
-    #[error("{path}: the file name must {} with --format {format}", if *.format == "usdz" { "end in .usdz" } else { "not end in .usdz" })]
+    #[error(
+        "{path}: the file name must end in .{format} with --format {format} \
+         (for a new folder, end the path in /)"
+    )]
     OutputExtension { path: PathBuf, format: &'static str },
 
     #[error("{0}: too large for a .usdz file (4 GiB, 65535 files)")]
@@ -71,6 +78,16 @@ impl Error {
             },
             other => other,
         }
+    }
+}
+
+/// `text` for a message, cut when it is long (a damaged file can have a
+/// "word" of any length).
+pub(crate) fn excerpt(text: &str) -> String {
+    const MAX: usize = 60;
+    match text.char_indices().nth(MAX) {
+        Some((end, _)) => format!("{}...", &text[..end]),
+        None => text.to_string(),
     }
 }
 

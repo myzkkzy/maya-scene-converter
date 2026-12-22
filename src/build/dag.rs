@@ -20,6 +20,8 @@
 //! glam uses column vectors, so the code multiplies the same matrices in the
 //! reverse order.
 
+use std::collections::HashSet;
+
 use glam::{DMat3, DMat4, DVec3};
 
 use crate::scene::attr::{AttrData, AttrPath};
@@ -145,15 +147,22 @@ pub fn transform_matrix(a: &TransformAttrs) -> DMat4 {
 
 /// The local matrix of a `joint` node.
 pub fn joint_matrix(a: &TransformAttrs) -> DMat4 {
-    let inverse_scale = a
-        .inverse_scale
-        .map_or(DMat4::IDENTITY, |s| DMat4::from_scale(s.recip()));
+    // Nothing compensates a scale of 0.
+    let inverse = |s: f64| if s == 0.0 { 1.0 } else { s.recip() };
+    let inverse_scale = a.inverse_scale.map_or(DMat4::IDENTITY, |s| {
+        DMat4::from_scale(DVec3::new(inverse(s.x), inverse(s.y), inverse(s.z)))
+    });
     DMat4::from_translation(a.translate)
         * inverse_scale
         * rotation(a.joint_orient, RotateOrder::Xyz)
         * rotation(a.rotate, a.rotate_order)
         * rotation(a.rotate_axis, RotateOrder::Xyz)
         * DMat4::from_scale(a.scale)
+}
+
+/// The inverse of `m`, or `None` when it has none (a scale of 0, for example).
+pub(crate) fn inverse(m: &DMat4) -> Option<DMat4> {
+    Some(m.inverse()).filter(DMat4::is_finite)
 }
 
 /// The local matrix for `a` of a transform (or joint, `kind`).
@@ -176,7 +185,9 @@ pub fn transform_attrs(
         graph,
         angle: angle_factor(graph.info.angle_unit.as_deref(), &mut ignored),
         warnings,
-        stack: Vec::new(),
+        seen: HashSet::new(),
+        repeats: 0,
+        left_out: None,
     };
     let node = graph.node(id);
     b.attrs(id, &node.name, transform_kind(node))
@@ -221,20 +232,35 @@ pub fn is_rotation_channel(name: &str) -> bool {
     matches!(name, "rx" | "ry" | "rz" | "rotateX" | "rotateY" | "rotateZ")
 }
 
+/// Transforms nest at most this deep. Rigs stay far below it, and the code
+/// that walks the tree (here and in USD readers) uses the stack.
+pub const MAX_DEPTH: usize = 1000;
+
+/// Transforms written again for instances at most. Instances of instances
+/// multiply: 30 levels of two would give a billion.
+const MAX_REPEATS: usize = 100_000;
+
 /// Builds the transform hierarchy of `graph`. Problems (unknown rotate
-/// orders, cycles, ...) are added to `warnings`.
+/// orders, too many levels, ...) are added to `warnings`.
 pub fn build_hierarchy(graph: &NodeGraph, warnings: &mut Vec<String>) -> Hierarchy {
     let mut b = HierarchyBuilder {
         graph,
         angle: angle_factor(graph.info.angle_unit.as_deref(), warnings),
         warnings,
-        stack: Vec::new(),
+        seen: HashSet::new(),
+        repeats: 0,
+        left_out: None,
     };
     let roots = graph
         .roots()
         .filter(|&id| is_transform(graph, id))
-        .filter_map(|id| b.build(id, "", DMat4::IDENTITY))
+        .filter_map(|id| b.build(id, "", DMat4::IDENTITY, 0))
         .collect();
+    if let Some((path, why, count)) = b.left_out {
+        warnings.push(format!(
+            "{path}: {why}; left out with everything below it ({count} such nodes)"
+        ));
+    }
     Hierarchy { roots }
 }
 
@@ -262,17 +288,34 @@ struct HierarchyBuilder<'a> {
     /// Radians per scene angle unit.
     angle: f64,
     warnings: &'a mut Vec<String>,
-    /// Nodes on the current path, to stop at cycles.
-    stack: Vec<NodeId>,
+    /// Nodes built so far.
+    seen: HashSet<NodeId>,
+    /// Nodes built again for an instance.
+    repeats: usize,
+    /// The first node left out, why, and how many were.
+    left_out: Option<(String, String, usize)>,
 }
 
 impl HierarchyBuilder<'_> {
-    fn build(&mut self, id: NodeId, parent_path: &str, parent_world: DMat4) -> Option<Transform> {
+    fn build(
+        &mut self,
+        id: NodeId,
+        parent_path: &str,
+        parent_world: DMat4,
+        depth: usize,
+    ) -> Option<Transform> {
         let node = self.graph.node(id);
         let path = format!("{parent_path}|{}", node.name);
-        if self.stack.contains(&id) {
-            self.warnings
-                .push(format!("{path}: the DAG has a cycle; skipped"));
+        self.repeats += usize::from(!self.seen.insert(id));
+        let why = if depth >= MAX_DEPTH {
+            Some(format!("more than {MAX_DEPTH} levels of transforms"))
+        } else if self.repeats > MAX_REPEATS {
+            Some(format!("more than {MAX_REPEATS} instanced transforms"))
+        } else {
+            None
+        };
+        if let Some(why) = why {
+            self.left_out.get_or_insert((path, why, 0)).2 += 1;
             return None;
         }
         let kind = transform_kind(node);
@@ -285,17 +328,15 @@ impl HierarchyBuilder<'_> {
             local
         };
 
-        self.stack.push(id);
         let mut children = Vec::new();
         let mut shapes = Vec::new();
         for &child in &node.children {
             if is_transform(self.graph, child) {
-                children.extend(self.build(child, &path, world));
+                children.extend(self.build(child, &path, world, depth + 1));
             } else {
                 shapes.push(child);
             }
         }
-        self.stack.pop();
 
         Some(Transform {
             node: id,
@@ -343,19 +384,22 @@ impl HierarchyBuilder<'_> {
         attrs
     }
 
-    /// The scale connected to the joint's `is` (`inverseScale`) input, when
-    /// `segmentScaleCompensate` is on (the default).
     fn inverse_scale(&self, id: NodeId) -> Option<DVec3> {
-        let node = self.graph.node(id);
-        if scalar(node, "ssc").is_some_and(|v| v == 0.0) {
-            return None;
-        }
-        let is = AttrPath::parse("is").expect("valid path");
-        let connection = self.graph.inputs(id, &is).next()?;
-        let source = self.graph.node(connection.source.node);
-        (connection.source.attr.to_string() == "s")
-            .then(|| vec3(source, "s", ["sx", "sy", "sz"], DVec3::ONE))
+        let source = self.graph.node(inverse_scale_source(self.graph, id)?);
+        Some(vec3(source, "s", ["sx", "sy", "sz"], DVec3::ONE))
     }
+}
+
+/// The joint whose scale the joint `id` compensates: the one connected to its
+/// `is` (`inverseScale`) input, when `segmentScaleCompensate` is on (the
+/// default).
+pub(crate) fn inverse_scale_source(graph: &NodeGraph, id: NodeId) -> Option<NodeId> {
+    if scalar(graph.node(id), "ssc").is_some_and(|v| v == 0.0) {
+        return None;
+    }
+    let is = AttrPath::parse("is").expect("valid path");
+    let connection = graph.inputs(id, &is).next()?;
+    (connection.source.attr.to_string() == "s").then_some(connection.source.node)
 }
 
 /// The numbers in a `setAttr` value, if all of it is numbers.
@@ -708,17 +752,18 @@ parent -add "|a|leaf" "b";
     }
 
     #[test]
-    fn cycles_are_reported() {
+    fn cycles_are_refused() {
         let mut g = scene::NodeGraph::new();
         let a = g.add_node("a", "transform", None);
         let b = g.add_node("b", "transform", Some(a));
-        g.add_instance_parent(a, b);
-        // `a` keeps no primary parent, so it is still a root.
+        assert!(g.add_instance_parent(a, b).is_err());
+        assert!(g.set_parent(a, Some(b)).is_err());
+        assert!(g.set_parent(a, Some(a)).is_err());
         let mut warnings = Vec::new();
         let h = build_hierarchy(&g, &mut warnings);
-        let t = &h.roots[0];
-        assert_eq!(t.children[0].children.len(), 0);
-        assert_eq!(warnings, vec!["|a|b|a: the DAG has a cycle; skipped"]);
+        let paths: Vec<&str> = h.iter().map(|t| t.path.as_str()).collect();
+        assert_eq!(paths, ["|a", "|a|b"]);
+        assert_eq!(warnings, Vec::<String>::new());
     }
 
     #[test]

@@ -271,7 +271,8 @@ pub fn quote(s: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
-            c if c.is_control() => {
+            // `\x` stands for one byte, so it is only right for ASCII.
+            c if c.is_ascii_control() => {
                 let _ = write!(out, "\\x{:02x}", c as u32);
             }
             c => out.push(c),
@@ -281,8 +282,10 @@ pub fn quote(s: &str) -> String {
     out
 }
 
-/// `@path@`, or `@@@path@@@` when the path itself contains `@`.
+/// `@path@`, or `@@@path@@@` when the path itself contains `@`. Asset paths
+/// have no escapes for control characters, so those become `_`.
 fn asset(path: &str) -> String {
+    let path = path.replace(|c: char| c.is_control(), "_");
     if path.contains('@') {
         format!("@@@{}@@@", path.replace("@@@", "\\@@@"))
     } else {

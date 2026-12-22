@@ -42,6 +42,27 @@ Maya・Python・OpenUSD を使わずに確かめる（[ADR 0009](adr/0009-no-pyt
 - 改行は LF（`.gitattributes`）。実データから中身を写さない（ADR 0008）
 - これらは `tests/fixtures.rs` が確かめる
 
+### 敵対的なテスト
+壊れたシーンでも、強制終了せずに、正しい USD か理由のわかるエラーで終わること（[ADR 0027](adr/0027-damaged-scenes.md)）を確かめる。`cargo test` に含まれる。
+
+| ファイル | 内容 |
+|---|---|
+| `tests/adversarial.rs` | わざと作った 1 つずつの壊れ方（循環・大きすぎる番号・`nan`・深い階層・自分を参照するリファレンスなど）、書き方だけが違う同じシーンの比較、危ない出力先、壊れた .mb |
+| `tests/fuzz.rs` | fixture と、テストの中で作る .mb を、乱数で壊して変換する。乱数は種（seed）だけで決まる |
+
+- 変換は子プロセスで行い、メモリ（1 GiB）と時間に上限を付ける。スタックやメモリの不足、終わらない変換も、ふつうのテストの失敗として表示される（`tests/common/attack.rs`）
+- 書き出した .usda は `tests/common/usda.rs` で読み直し、名前の重なり・参照先・番号の範囲・配列の長さ・有限の数を確かめる
+- .mb は `tests/common/binary.rs` でテストの中に作る（.mb のファイルはリポジトリに置かない。ADR 0012）
+- 不具合を直すときは、それを起こすシーンを `tests/adversarial.rs` に足す
+
+ふだんは種 0〜599 だけを試す。読み込みや変換を大きく変えたときは、多くの種で試す（1 万件で 30 秒ほど）。失敗すると種が表示されるので、その種だけでもう一度試せる。
+
+```powershell
+$env:MSC_FUZZ_SEEDS = "0..10000"
+cargo test --test fuzz
+```
+- `MSC_FUZZ_SCENES` にフォルダを指定すると、fixture の代わりにその中のシーンを壊す（例：`samples/public`）
+
 ## 2. 実データのテスト
 動作確認用のシーンは、リポジトリ直下の `samples/` に置く。`samples/` は `.gitignore` で除外していて、コミットしない（[ADR 0008](adr/0008-sample-scenes-outside-repo.md)）。
 

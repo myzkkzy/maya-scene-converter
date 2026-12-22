@@ -2,7 +2,7 @@
 
 use super::command::{AttrData, Command, Flag, SetAttr, Statement, Value};
 use super::lexer::{RawStatement, TokenKind};
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, excerpt};
 
 /// Parses `raw` statements. Unknown commands and flags are skipped with a
 /// warning; malformed known commands are errors.
@@ -128,7 +128,8 @@ fn parse_command(raw: RawStatement, warnings: &mut Vec<String>) -> Result<Option
         "relationship" => (NO_FLAGS, 0),
         other => {
             warnings.push(format!(
-                "line {line}: skipped unsupported command `{other}`"
+                "line {line}: skipped unsupported command `{}`",
+                excerpt(other)
             ));
             return Ok(None);
         }
@@ -243,8 +244,8 @@ struct Args {
 
 /// Separates flags (with their arguments) from positional values.
 ///
-/// A bare token is a flag when it is `-` followed by a letter, except `-inf`
-/// and `-nan`. Unknown flags get `unknown_arity` arguments, and a warning
+/// A bare token is a flag when it is `-` followed by a letter, except `-inf`,
+/// `-nan` and `-nan(ind)`. Unknown flags get `unknown_arity` arguments, and a warning
 /// unless the command's flags are not listed individually (`addAttr`).
 fn split_args(
     raw: RawStatement,
@@ -274,7 +275,8 @@ fn split_args(
             None => {
                 if warn_unknown {
                     warnings.push(format!(
-                        "line {line}: unknown flag `-{flag}` for `{}`",
+                        "line {line}: unknown flag `-{}` for `{}`",
+                        excerpt(flag),
                         raw.name
                     ));
                 }
@@ -302,7 +304,10 @@ fn flag_name(text: &str) -> Option<&str> {
     let first = name.chars().next()?;
     let is_number_word = ["inf", "infinity", "nan"]
         .iter()
-        .any(|w| name.eq_ignore_ascii_case(w));
+        .any(|w| name.eq_ignore_ascii_case(w))
+        || name
+            .get(..4)
+            .is_some_and(|s| s.eq_ignore_ascii_case("nan("));
     (first.is_ascii_alphabetic() && !is_number_word).then_some(name)
 }
 
@@ -340,7 +345,10 @@ fn set_attr(mut flags: Vec<Flag>, positional: Vec<Value>) -> std::result::Result
     let attr = match positional.next() {
         Some(Value::Str(s)) => s,
         Some(Value::Bare(s)) => {
-            return Err(format!("expected a quoted attribute name, found `{s}`"));
+            return Err(format!(
+                "expected a quoted attribute name, found `{}`",
+                excerpt(&s)
+            ));
         }
         None => return Err("`setAttr` needs an attribute".into()),
     };
@@ -489,7 +497,7 @@ fn numbers(ty: &str, values: &[Value]) -> std::result::Result<Vec<f64>, String> 
         .iter()
         .map(|v| {
             v.as_f64()
-                .ok_or_else(|| format!("`{ty}` expects numbers, found `{}`", v.as_str()))
+                .ok_or_else(|| format!("`{ty}` expects numbers, found `{}`", excerpt(v.as_str())))
         })
         .collect()
 }

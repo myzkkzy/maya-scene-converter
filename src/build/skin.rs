@@ -14,11 +14,11 @@ use std::collections::{HashMap, HashSet};
 
 use glam::DMat4;
 
-use crate::scene::attr::{AttrData, AttrPath, Index};
+use crate::scene::attr::{AttrData, AttrPath, Index, is_usable};
 use crate::scene::graph::{Node, NodeGraph, NodeId};
 use crate::scene::model::{Hierarchy, Joint, Mesh, Skeleton, Skin, Transform, TransformKind};
 
-use super::dag::numbers;
+use super::dag::{inverse, numbers};
 
 /// The skeletons of `hierarchy`, in hierarchy order.
 pub fn build_skeletons(
@@ -190,8 +190,15 @@ fn bind_matrices(graph: &NodeGraph, warnings: &mut Vec<String>) -> HashMap<NodeI
             let Some(pre) = pre.get(&i) else {
                 continue;
             };
-            let bind = pre.inverse();
             let joint = c.source.node;
+            let Some(bind) = inverse(pre) else {
+                warnings.push(format!(
+                    "{}: its bindPreMatrix in {} has no inverse and is not used",
+                    graph.path(joint),
+                    node.name
+                ));
+                continue;
+            };
             match binds.get(&joint) {
                 None => {
                     binds.insert(joint, (bind, sc));
@@ -368,7 +375,7 @@ pub fn bind_skins(
 fn weight_lists(node: &Node, points: usize) -> Vec<Vec<(u32, f64)>> {
     let mut lists: Vec<std::collections::BTreeMap<u32, f64>> = vec![Default::default(); points];
     let mut set = |v: u32, i: u32, w: f64| {
-        if let Some(list) = lists.get_mut(v as usize) {
+        if let Some(list) = lists.get_mut(v as usize).filter(|_| is_usable(w)) {
             list.insert(i, w);
         }
     };
@@ -391,7 +398,7 @@ fn weight_lists(node: &Node, points: usize) -> Vec<Vec<(u32, f64)>> {
             }
             None => {
                 let mut values = values.iter().copied();
-                for v in points_index.start()..points_index.start() + points_index.count() as u32 {
+                for v in points_index.start()..=points_index.end() {
                     let Some(n) = values.next() else {
                         break;
                     };
@@ -399,7 +406,9 @@ fn weight_lists(node: &Node, points: usize) -> Vec<Vec<(u32, f64)>> {
                         let (Some(i), Some(weight)) = (values.next(), values.next()) else {
                             break;
                         };
-                        set(v, i as u32, weight);
+                        if (0.0..=f64::from(u32::MAX)).contains(&i) {
+                            set(v, i as u32, weight);
+                        }
                     }
                 }
             }

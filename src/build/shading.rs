@@ -282,7 +282,6 @@ fn binding(
     // Maya face -> the engine it was assigned to.
     let mut face_engine: HashMap<u32, NodeId> = HashMap::new();
     let mut overlapping = 0;
-    let face_count = mesh.face_sources.iter().max().map_or(0, |&f| f + 1);
 
     for c in graph.outputs(mesh.node, &iog) {
         let engine = c.destination.node;
@@ -313,7 +312,7 @@ fn binding(
                     ));
                     continue;
                 };
-                let (faces, other) = parse_faces(&components, face_count);
+                let (faces, other) = parse_faces(&components, &mesh.face_sources);
                 if other > 0 {
                     warnings.push(format!(
                         "{label}: {other} non-face components in a shading group are ignored"
@@ -388,9 +387,7 @@ fn group_components(
     }
     // Else the groupParts node that the group's groupId feeds.
     let group_id = graph
-        .connections()
-        .iter()
-        .filter(|c| c.destination.node == shape)
+        .connections_into(shape)
         .filter(|c| match c.destination.attr.segments.as_slice() {
             [iog, og, gid] => {
                 iog.name == "iog"
@@ -414,8 +411,9 @@ fn group_components(
 }
 
 /// The Maya faces in `components` (`f[3]`, `f[0:5]`, `f[*]`), and the number
-/// of other components (vertices, edges...).
-fn parse_faces(components: &[String], face_count: u32) -> (Vec<u32>, usize) {
+/// of other components (vertices, edges...). `present` are the mesh's faces in
+/// rising order; others are left out.
+fn parse_faces(components: &[String], present: &[u32]) -> (Vec<u32>, usize) {
     let mut faces = Vec::new();
     let mut other = 0;
     for c in components {
@@ -424,12 +422,16 @@ fn parse_faces(components: &[String], face_count: u32) -> (Vec<u32>, usize) {
             continue;
         };
         let range = match inner.split_once(':') {
-            _ if inner == "*" => Some((0, face_count.saturating_sub(1))),
+            _ if inner == "*" => Some((0, u32::MAX)),
             None => inner.parse().ok().map(|i| (i, i)),
             Some((a, b)) => a.parse().ok().zip(b.parse().ok()),
         };
         match range {
-            Some((a, b)) if a <= b && face_count > 0 => faces.extend(a..=b.min(face_count - 1)),
+            Some((a, b)) if a <= b => {
+                let first = present.partition_point(|&f| f < a);
+                let end = present.partition_point(|&f| f <= b);
+                faces.extend(&present[first..end]);
+            }
             Some(_) => {}
             None => other += 1,
         }
@@ -596,9 +598,15 @@ connectAttr "pShape.iog.og[0]" "blueSG.dsm" -na;
     fn face_lists() {
         let list = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(
-            parse_faces(&list(&["f[1]", "f[3:5]", "vtx[0]", "f[9]"]), 6),
+            parse_faces(
+                &list(&["f[1]", "f[3:5]", "vtx[0]", "f[9]"]),
+                &[0, 1, 2, 3, 4, 5]
+            ),
             (vec![1, 3, 4, 5], 1)
         );
-        assert_eq!(parse_faces(&list(&["f[*]"]), 3), (vec![0, 1, 2], 0));
+        assert_eq!(
+            parse_faces(&list(&["f[*]"]), &[0, 1, 2]),
+            (vec![0, 1, 2], 0)
+        );
     }
 }

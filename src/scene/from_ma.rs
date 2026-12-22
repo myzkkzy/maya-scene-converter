@@ -4,7 +4,7 @@
 //! the file: `createNode` and `select` choose the current node, and
 //! `setAttr` / `addAttr` / `rename -uid` apply to it.
 
-use super::attr::{AttrPath, Index, Value};
+use super::attr::{AttrPath, Index, Value, short_name_on};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -47,12 +47,27 @@ fn build(doc: &Document, path: Option<PathBuf>) -> Built {
         expanded_nodes: HashSet::new(),
         files: HashMap::new(),
         placeholders: HashMap::new(),
+        references_left: MAX_REFERENCES,
+        unusable: None,
     };
     b.built.graph.info.maya_version = doc.header.maya_version.clone();
     for statement in &doc.statements {
         b.apply(statement.line, &statement.command);
     }
+    b.report_unusable();
     b.built
+}
+
+/// Files expanded for one scene at most. Files that each reference the next
+/// one several times would otherwise never end.
+const MAX_REFERENCES: usize = 10_000;
+
+/// Numbers of the current file that cannot be used.
+pub(super) struct Unusable {
+    /// The first one.
+    line: u32,
+    plug: String,
+    count: usize,
 }
 
 pub(super) struct Builder {
@@ -71,6 +86,9 @@ pub(super) struct Builder {
     pub(super) files: HashMap<PathBuf, Rc<Loaded>>,
     /// Elements of `placeHolderList` and the plugs they stand for.
     pub(super) placeholders: HashMap<Plug, Plug>,
+    /// How many more references may be expanded.
+    pub(super) references_left: usize,
+    pub(super) unusable: Option<Unusable>,
 }
 
 impl Builder {
@@ -151,12 +169,15 @@ impl Builder {
                         self.reference_edits(line, values);
                     }
                 }
-                self.graph().node_mut(node).attrs.push(AttrEntry {
-                    path,
-                    size: set.size,
-                    data: set.data.clone(),
-                    line,
-                });
+                self.set_attr(
+                    node,
+                    AttrEntry {
+                        path,
+                        size: set.size,
+                        data: set.data.clone(),
+                        line,
+                    },
+                );
             }
             Command::AddAttr { flags } => {
                 let Some(node) = self.current else {
@@ -309,13 +330,14 @@ impl Builder {
             let Some(child_id) = self.resolve(line, child) else {
                 continue;
             };
-            match (has("add"), parent_id) {
+            let parented = match (has("add"), parent_id) {
                 // `parent -s -nc -r -add "|a|aShape" "b";`: an instance.
                 (true, Some(parent_id)) => self.graph().add_instance_parent(child_id, parent_id),
-                (true, None) => {
-                    self.warn(line, "`parent -add -w` is not supported; skipped".into())
-                }
+                (true, None) => Err("`parent -add -w` is not supported".into()),
                 (false, _) => self.graph().set_parent(child_id, parent_id),
+            };
+            if let Err(e) = parented {
+                self.warn(line, format!("{e}; skipped"));
             }
         }
     }
@@ -336,7 +358,7 @@ impl Builder {
                 return Some((plug.node, plug.attr));
             }
         };
-        match AttrPath::parse(path) {
+        match self.attr_path(node, path) {
             Ok(path) => Some((node, path)),
             Err(e) => {
                 self.warn(line, e);
@@ -353,7 +375,7 @@ impl Builder {
             return None;
         };
         let node = self.resolve(line, node)?;
-        match AttrPath::parse(attr) {
+        match self.attr_path(node, attr) {
             Ok(attr) => Some(Plug { node, attr }),
             Err(e) => {
                 self.warn(line, e);
@@ -396,6 +418,53 @@ impl Builder {
                     FindError::Ambiguous(_) => FindError::Ambiguous(name.to_string()),
                 })
         })
+    }
+
+    /// Parses the path of an attribute of `node`, with long names, also those
+    /// that depend on the node type, turned into short ones.
+    pub(super) fn attr_path(&self, node: NodeId, attr: &str) -> Result<AttrPath, String> {
+        let node_type = &self.built.graph.node(node).node_type;
+        let mut path = AttrPath::parse(attr)?;
+        for segment in &mut path.segments {
+            // No long name is shorter.
+            if segment.name.len() > 3 {
+                segment.name = short_name_on(node_type, &segment.name);
+            }
+        }
+        Ok(path)
+    }
+
+    /// Adds a value to `node`. One with numbers that cannot be used is left
+    /// out, so that the attribute keeps its earlier or default value; for
+    /// elements of multi attributes the reader of each decides.
+    pub(super) fn set_attr(&mut self, node: NodeId, entry: AttrEntry) {
+        let count = entry.data.unusable_numbers();
+        if count > 0 {
+            let graph = &self.built.graph;
+            let first = self.unusable.get_or_insert_with(|| Unusable {
+                line: entry.line,
+                plug: format!("{}.{}", graph.node(node).name, entry.path),
+                count: 0,
+            });
+            first.count += count;
+            if entry.path.segments.iter().all(|s| s.index.is_none()) {
+                return;
+            }
+        }
+        self.graph().node_mut(node).attrs.push(entry);
+    }
+
+    /// One warning for all unusable numbers of the current file.
+    pub(super) fn report_unusable(&mut self) {
+        if let Some(Unusable { line, plug, count }) = self.unusable.take() {
+            self.warn(
+                line,
+                format!(
+                    "{plug}: not a number that USD can hold (nan, inf or too large); \
+                     ignored ({count} such numbers in the file)"
+                ),
+            );
+        }
     }
 
     /// Whether the reference of the reference node `node` was read.

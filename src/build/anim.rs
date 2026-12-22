@@ -24,16 +24,17 @@
 //! in `setAttr`. Saved tangents are taken as seconds (x) and Maya's internal
 //! units (y: centimeters, radians) and converted (ADR 0021).
 
+use std::collections::{BTreeMap, HashMap};
 use std::f64::consts::PI;
 
-use crate::options::FrameRange;
-use crate::scene::attr::{AttrData, Index};
+use crate::options::{FrameRange, LAST_FRAME, MAX_FRAMES, MAX_POSES};
+use crate::scene::attr::{AttrData, is_usable};
 use crate::scene::graph::{Node, NodeGraph, NodeId};
 use crate::scene::model::{Animation, TransformKind, Units};
 
 use super::dag::{
-    TransformAttrs, is_rotation_channel, local_matrix, numbers, radians_per_angle_unit, scalar,
-    set_channel, transform_attrs,
+    TransformAttrs, inverse_scale_source, is_rotation_channel, local_matrix, numbers,
+    radians_per_angle_unit, scalar, set_channel, transform_attrs,
 };
 
 /// What a curve's values are, for the units of saved tangents.
@@ -234,27 +235,22 @@ pub fn read_curve(node: &Node, kind: CurveKind, units: &CurveUnits) -> Option<An
     );
     let x_scale = units.frames_per_second;
     let y_scale = units.value_per_internal(kind);
-    let at = |list: &[Option<Vec<f64>>], i: usize| list.get(i).cloned().flatten().map(|v| v[0]);
-    let saved = |xs: &[Option<Vec<f64>>], ys: &[Option<Vec<f64>>], i: usize| {
-        Some((at(xs, i)? * x_scale, at(ys, i)? * y_scale))
-    };
-    let tangent_type = |list: &[Option<Vec<f64>>], i: usize| {
+    let at = |list: &Elements, i: u32| list.get(&i).map(|v| v[0]);
+    let saved =
+        |xs: &Elements, ys: &Elements, i: u32| Some((at(xs, i)? * x_scale, at(ys, i)? * y_scale));
+    let tangent_type = |list: &Elements, i: u32| {
         at(list, i).map_or(default_type, |v| TangentType::from_maya(v as i64))
     };
 
     let mut saved_keys: Vec<SavedKey> = pairs
         .iter()
-        .enumerate()
-        .filter_map(|(i, pair)| {
-            let pair = pair.as_ref()?;
-            Some(SavedKey {
-                time: pair[0],
-                value: pair[1],
-                in_type: tangent_type(&kit, i),
-                out_type: tangent_type(&kot, i),
-                saved_in: saved(&kix, &kiy, i),
-                saved_out: saved(&kox, &koy, i),
-            })
+        .map(|(&i, pair)| SavedKey {
+            time: pair[0],
+            value: pair[1],
+            in_type: tangent_type(&kit, i),
+            out_type: tangent_type(&kot, i),
+            saved_in: saved(&kix, &kiy, i),
+            saved_out: saved(&kox, &koy, i),
         })
         .collect();
     if saved_keys.is_empty() {
@@ -490,7 +486,9 @@ impl AnimCurve {
             frame - last.time
         };
         let cycles = (distance / range).floor();
-        let r = distance - cycles * range;
+        // Rounding can put it a little outside, where the next call would
+        // land here again.
+        let r = (distance - cycles * range).clamp(0.0, range);
         let k = cycles + 1.0;
         let mirrored = kind == Infinity::Oscillate && k % 2.0 == 1.0;
         let time = match (pre, mirrored) {
@@ -546,10 +544,14 @@ fn solve_bezier_x(x1: f64, x2: f64, x: f64) -> f64 {
     s
 }
 
+/// Elements of a multi attribute by index.
+type Elements = BTreeMap<u32, Vec<f64>>;
+
 /// The elements of the multi attribute `path`, `width` numbers each, by
-/// index (`.ktv[0:2]` followed by 6 numbers gives 3 pairs).
-fn indexed(node: &Node, path: &str, width: usize) -> Vec<Option<Vec<f64>>> {
-    let mut out: Vec<Option<Vec<f64>>> = Vec::new();
+/// index (`.ktv[0:2]` followed by 6 numbers gives 3 pairs). Elements with
+/// numbers that cannot be used (nan, ...) are left out.
+fn indexed(node: &Node, path: &str, width: usize) -> Elements {
+    let mut out = Elements::new();
     for entry in node.elements(path) {
         let Some(index) = entry.path.last_index() else {
             continue;
@@ -561,15 +563,10 @@ fn indexed(node: &Node, path: &str, width: usize) -> Vec<Option<Vec<f64>>> {
         let Some(values) = values else {
             continue;
         };
-        let start = match index {
-            Index::One(i) | Index::Range(i, _) => i as usize,
-        };
-        for (k, chunk) in values.chunks_exact(width).take(index.count()).enumerate() {
-            let i = start + k;
-            if out.len() <= i {
-                out.resize(i + 1, None);
+        for (i, chunk) in (index.start()..=index.end()).zip(values.chunks_exact(width)) {
+            if chunk.iter().all(|v| is_usable(*v)) {
+                out.insert(i, chunk.to_vec());
             }
-            out[i] = Some(chunk.to_vec());
         }
     }
     out
@@ -578,7 +575,7 @@ fn indexed(node: &Node, path: &str, width: usize) -> Vec<Option<Vec<f64>>> {
 /// Bakes the animation curves that drive transforms and joints, one sample
 /// per every whole frame from the start of the range (ADR 0005). The range is
 /// `range`, else the scene's playback range ([`playback_range`]), else the
-/// keys of those curves. Attributes other than translate, rotate and scale,
+/// keys of those curves, and at most [`MAX_FRAMES`] long. Attributes other than translate, rotate and scale,
 /// and curves driving other nodes, are warnings.
 pub fn bake_animation(
     graph: &NodeGraph,
@@ -590,6 +587,7 @@ pub fn bake_animation(
     let radians = radians_per_angle_unit(graph);
     // Curves by the node and channel they drive, in file order.
     let mut driven: Vec<(NodeId, Vec<(String, AnimCurve)>)> = Vec::new();
+    let mut position: HashMap<NodeId, usize> = HashMap::new();
     for connection in graph.connections() {
         let source = graph.node(connection.source.node);
         let Some(kind) = CurveKind::of_node_type(&source.node_type) else {
@@ -615,13 +613,28 @@ pub fn bake_animation(
         let Some(curve) = read_curve(source, kind, &curve_units) else {
             continue;
         };
-        match driven.iter_mut().find(|(id, _)| *id == target) {
-            Some((_, curves)) => curves.push((channel, curve)),
-            None => driven.push((target, vec![(channel, curve)])),
-        }
+        let i = *position.entry(target).or_insert_with(|| {
+            driven.push((target, Vec::new()));
+            driven.len() - 1
+        });
+        driven[i].1.push((channel, curve));
     }
     if driven.is_empty() {
         return Animation::default();
+    }
+    // Joints that compensate an animated scale change with it, also without
+    // curves of their own.
+    let is_scale = |(channel, _): &(String, AnimCurve)| channel.starts_with('s');
+    let mut compensated: HashMap<NodeId, usize> = HashMap::new();
+    for joint in graph.nodes_of_type("joint") {
+        let source = inverse_scale_source(graph, joint).and_then(|s| position.get(&s));
+        if let Some(&source) = source.filter(|&&s| driven[s].1.iter().any(is_scale)) {
+            compensated.insert(joint, source);
+            position.entry(joint).or_insert_with(|| {
+                driven.push((joint, Vec::new()));
+                driven.len() - 1
+            });
+        }
     }
 
     let range = range.or_else(|| playback_range(graph, warnings));
@@ -635,13 +648,38 @@ pub fn bake_animation(
                 (lo.min(t), hi.max(t))
             }),
     };
+    // A skeleton is written with all of its joints at every frame.
+    let joint = |id: NodeId| graph.node(id).node_type == "joint";
+    let others = driven.iter().filter(|(id, _)| !joint(*id)).count();
+    let joints = if others < driven.len() {
+        graph.nodes_of_type("joint").count()
+    } else {
+        0
+    };
+    let (start, end) = limited(start, end, others + joints, warnings);
     let count = ((end - start + 1e-9).floor() as usize) + 1;
     let frames: Vec<f64> = (0..count).map(|i| start + i as f64).collect();
 
+    let bases: Vec<TransformAttrs> = driven
+        .iter()
+        .map(|(id, _)| transform_attrs(graph, *id, &mut Vec::new()))
+        .collect();
+    // The attributes of `driven[i]` at a frame.
+    let attrs_at = |i: usize, frame: f64| {
+        let mut attrs = bases[i];
+        for (channel, curve) in &driven[i].1 {
+            let mut value = curve.evaluate(frame);
+            if is_rotation_channel(channel) {
+                value *= radians;
+            }
+            set_channel(&mut attrs, channel, value);
+        }
+        attrs
+    };
     let locals = driven
-        .into_iter()
-        .map(|(id, curves)| {
-            let base = transform_attrs(graph, id, &mut Vec::new());
+        .iter()
+        .enumerate()
+        .map(|(i, &(id, _))| {
             let kind = graph.node(id).node_type.as_str();
             let kind = if kind == "joint" {
                 TransformKind::Joint
@@ -651,13 +689,9 @@ pub fn bake_animation(
             let matrices = frames
                 .iter()
                 .map(|&frame| {
-                    let mut attrs = base;
-                    for (channel, curve) in &curves {
-                        let mut value = curve.evaluate(frame);
-                        if is_rotation_channel(channel) {
-                            value *= radians;
-                        }
-                        set_channel(&mut attrs, channel, value);
+                    let mut attrs = attrs_at(i, frame);
+                    if let Some(&source) = compensated.get(&id) {
+                        attrs.inverse_scale = Some(attrs_at(source, frame).scale);
                     }
                     local_matrix(&attrs, kind)
                 })
@@ -666,6 +700,25 @@ pub fn bake_animation(
         })
         .collect();
     Animation { frames, locals }
+}
+
+/// The range `start..=end` cut to frames that can be told apart, to
+/// [`MAX_FRAMES`] and to [`MAX_POSES`] for `nodes` nodes, with a warning. A key far away from the others or a
+/// damaged number would otherwise fill the memory.
+fn limited(start: f64, end: f64, nodes: usize, warnings: &mut Vec<String>) -> (f64, f64) {
+    let most = MAX_FRAMES.min(MAX_POSES / nodes.max(1)).max(1);
+    let first = start.clamp(-LAST_FRAME, LAST_FRAME);
+    let last = end
+        .clamp(-LAST_FRAME, LAST_FRAME)
+        .min(first + (most - 1) as f64);
+    // A range with a fraction loses less than a frame here.
+    if first != start || last <= end - 1.0 {
+        warnings.push(format!(
+            "frames {start} to {end} are too many to bake; only {first} to {last} are written \
+             (choose others with --frame-range)"
+        ));
+    }
+    (first, last)
 }
 
 /// The node in which Maya saves the playback options.
@@ -723,6 +776,25 @@ fn parse_playback_options(script: &str) -> Option<FrameRange> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_ranges_are_cut() {
+        let mut warnings = Vec::new();
+        assert_eq!(limited(1.0, 120.5, 1, &mut warnings), (1.0, 120.5));
+        assert_eq!(limited(1.0, 1e6, 1, &mut warnings), (1.0, 1e6));
+        assert_eq!(warnings, Vec::<String>::new());
+        assert_eq!(limited(1.0, 1e300, 1, &mut warnings), (1.0, 1e6));
+        assert_eq!(
+            limited(-1e300, 0.0, 1, &mut warnings),
+            (-1e9, -999_000_001.0)
+        );
+        assert_eq!(limited(1e300, 1e300, 1, &mut warnings), (1e9, 1e9));
+        assert_eq!(limited(1.0, 33_333.0, 300, &mut warnings), (1.0, 33_333.0));
+        assert_eq!(warnings.len(), 3);
+        assert_eq!(limited(1.0, 1e6, 300, &mut warnings), (1.0, 33_333.0));
+        assert_eq!(limited(1.0, 9.0, usize::MAX, &mut warnings), (1.0, 1.0));
+        assert_eq!(warnings.len(), 5);
+    }
 
     #[test]
     fn playback_options_are_parsed() {

@@ -22,7 +22,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
-use glam::{DMat4, DVec3};
+use glam::{DMat3, DMat4, DQuat, DVec3};
 
 use super::layer::{Attribute, Layer, ListOp, Metadata, Prim, Property, Relationship, Value};
 use super::name::NameRegistry;
@@ -231,6 +231,38 @@ fn tidy(v: f64) -> f32 {
     if v.abs() < 1e-12 { 0.0 } else { v as f32 }
 }
 
+/// `m` as scale, rotation and translation. An axis with a scale of 0 (a joint
+/// hidden by its scale) has no direction; the rotation then follows from the
+/// other axes, and is the identity without any.
+fn decompose(m: &DMat4) -> (DVec3, DQuat, DVec3) {
+    let axes = [m.x_axis, m.y_axis, m.z_axis].map(|a| a.truncate());
+    let unit = axes.map(DVec3::try_normalize);
+    if unit.iter().all(Option::is_some) {
+        return m.to_scale_rotation_translation();
+    }
+    let scale = DVec3::from_array(axes.map(DVec3::length));
+    let (x, y, z) = match unit {
+        [None, Some(y), Some(z)] => (y.cross(z), y, z),
+        [Some(x), None, Some(z)] => (x, z.cross(x), z),
+        [Some(x), Some(y), None] => (x, y, x.cross(y)),
+        [Some(x), None, None] => {
+            let y = x.any_orthonormal_vector();
+            (x, y, x.cross(y))
+        }
+        [None, Some(y), None] => {
+            let z = y.any_orthonormal_vector();
+            (y.cross(z), y, z)
+        }
+        [None, None, Some(z)] => {
+            let x = z.any_orthonormal_vector();
+            (x, z.cross(x), z)
+        }
+        _ => (DVec3::X, DVec3::Y, DVec3::Z),
+    };
+    let rotation = DQuat::from_mat3(&DMat3::from_cols(x, y, z));
+    (scale, rotation, m.w_axis.truncate())
+}
+
 /// Name of the `SkelAnimation` prim under an animated `Skeleton`.
 const SKEL_ANIMATION: &str = "Animation";
 
@@ -258,7 +290,7 @@ fn skel_animation(skeleton: &Skeleton, tokens: &[String], ctx: &Context) -> Opti
                 .locals
                 .get(&joint.node)
                 .map_or(joint.rest, |m| m[f]);
-            let (scale, rotation, translation) = local.to_scale_rotation_translation();
+            let (scale, rotation, translation) = decompose(&local);
             t.push(translation.to_array().map(tidy));
             let q = rotation.normalize();
             r.push([q.w, q.x, q.y, q.z].map(tidy));
@@ -453,11 +485,6 @@ fn skeleton_prim(
 
     // Transforms under joints, placed where they are now relative to the
     // skeleton's space (they do not follow the joints).
-    let skeleton_world = if t.inherits_transform {
-        t.world * t.local.inverse()
-    } else {
-        DMat4::IDENTITY
-    };
     let mut child_names = NameRegistry::new();
     if let Some(animation) = animation {
         let anim_path = format!("{path}/{}", child_names.unique(SKEL_ANIMATION));
@@ -465,15 +492,22 @@ fn skeleton_prim(
             .with_relationship(Relationship::new("skel:animationSource", anim_path));
         prim.children.push(animation);
     }
-    let mut stack = vec![t];
-    while let Some(joint) = stack.pop() {
+    // Each joint with its matrix, and whether that is relative to the skeleton
+    // (else to the world, below a joint that does not inherit).
+    let mut stack = vec![(t, t.local, true)];
+    while let Some((joint, matrix, relative)) = stack.pop() {
         for child in &joint.children {
+            let (local, relative) = if child.inherits_transform {
+                (matrix * child.local, relative)
+            } else {
+                (child.local, false)
+            };
             if child.kind == TransformKind::Joint {
-                stack.push(child);
+                stack.push((child, local, relative));
             } else if has_content(child, ctx) {
                 let placed = Transform {
-                    local: skeleton_world.inverse() * child.world,
-                    inherits_transform: true,
+                    local,
+                    inherits_transform: relative,
                     ..child.clone()
                 };
                 prim.children.push(transform_prim(
@@ -700,23 +734,27 @@ fn skeleton_placeholder(root: NodeId) -> String {
 /// Replaces the [`skeleton_placeholder`]s in `prim` and below with the
 /// skeletons' paths.
 fn resolve_skeleton_targets(prim: &mut Prim, paths: &HashMap<NodeId, String>) {
+    let paths: HashMap<String, &str> = paths
+        .iter()
+        .map(|(root, path)| (skeleton_placeholder(*root), path.as_str()))
+        .collect();
+    resolve_targets(prim, &paths);
+}
+
+fn resolve_targets(prim: &mut Prim, paths: &HashMap<String, &str>) {
     let relationships = prim.properties.iter_mut().filter_map(|p| match p {
         Property::Relationship(r) => Some(r),
         Property::Attribute(_) => None,
     });
     for relationship in relationships {
         for target in &mut relationship.targets {
-            if let Some(path) = paths
-                .iter()
-                .find(|(root, _)| *target == skeleton_placeholder(**root))
-                .map(|(_, path)| path)
-            {
-                target.clone_from(path);
+            if let Some(path) = paths.get(target) {
+                *target = path.to_string();
             }
         }
     }
     for child in &mut prim.children {
-        resolve_skeleton_targets(child, paths);
+        resolve_targets(child, paths);
     }
 }
 
