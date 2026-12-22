@@ -445,43 +445,86 @@ fn skin_weights_are_sparse() {
 }
 
 #[test]
-fn unknown_codes_and_chunks_are_warnings() {
-    let bytes = Group(
+fn what_is_not_read_is_one_warning_per_kind() {
+    let mut nodes: Vec<Build> = ["mystery1", "mystery2"]
+        .into_iter()
+        .map(|name| Group(b"FOR_", b"ZZZZ", vec![crea(0x80, name, None)]))
+        .collect();
+    nodes.push(Group(
         b"FOR_",
-        b"Maya",
+        b"XFRM",
         vec![
-            Group(b"FOR_", b"ZZZZ", vec![crea(0x80, "mystery1", None)]),
-            Group(
-                b"FOR_",
-                b"XFRM",
-                vec![
-                    crea(0x8c, "a", None),
-                    Data(b"ATTR", b"aBOL\0".to_vec()),
-                    Data(b"ATTR", b"aBOL\0".to_vec()),
-                    attr(b"QQQQ", "x", 0x20, None, &[1]),
-                    attr(b"DBL3", "t", 0x20, None, &[1, 2]),
-                ],
-            ),
+            crea(0x8c, "a", None),
+            Data(b"ATTR", b"aBOL\0".to_vec()),
+            Data(b"ATTR", b"aBOL\0".to_vec()),
+            attr(b"QQQQ", "x[0]", 0x20, None, &[1]),
+            attr(b"QQQQ", "x[1]", 0x20, None, &[1]),
+            attr(b"QQQQ", "y", 0x20, None, &[1]),
+            attr(b"DBL3", "t", 0x20, None, &[1, 2]),
+            attr(b"DBL3", "s", 0x20, None, &f64s(&[2.0, 2.0, 2.0])),
         ],
-    )
-    .bytes(Width::Eight);
-    let converted = statements(bytes);
+    ));
+    let converted = statements(Group(b"FOR_", b"Maya", nodes).bytes(Width::Eight));
     let w = &converted.warnings;
     assert_eq!(w.len(), 4, "{w:?}");
-    assert!(
-        w[0].contains("node \"mystery1\" has the type code ZZZZ"),
-        "{}",
-        w[0]
-    );
-    assert!(w[1].contains("the DBL3 values of .t do not have the expected size"));
-    assert!(w[2].starts_with("2 ATTR chunks (added attributes) are not read"));
-    assert!(w[3].starts_with("1 QQQQ chunks (attribute values of an unknown type)"));
-    assert!(commands(&converted).contains(&&Command::CreateNode {
+    let without_offset: Vec<&str> = w
+        .iter()
+        .map(|w| w.split("; first").next().unwrap())
+        .collect();
+    for expected in [
+        "2 nodes of unknown type ZZZZ kept without a type: mystery1, mystery2",
+        "2 ATTR chunks not read (added attributes)",
+        "3 QQQQ chunks not read (attribute values of an unknown type): .x[], .y",
+        "1 DBL3 chunks skipped (unexpected data): .t",
+    ] {
+        assert!(without_offset.contains(&expected), "{expected}: {w:?}");
+    }
+    // The rest of the scene is still read.
+    let commands = commands(&converted);
+    assert!(commands.contains(&&Command::CreateNode {
         node_type: "mb:ZZZZ".into(),
         name: Some("mystery1".into()),
         parent: None,
         shared: false,
     }));
+    assert!(
+        commands
+            .iter()
+            .any(|c| matches!(c, Command::SetAttr(s) if s.attr == ".s"))
+    );
+}
+
+#[test]
+fn long_name_lists_are_cut() {
+    let nodes = (0..10)
+        .map(|i| Group(b"FOR_", b"ZZZZ", vec![crea(0x80, &format!("n{i}"), None)]))
+        .collect();
+    let converted = statements(Group(b"FOR_", b"Maya", nodes).bytes(Width::Eight));
+    assert_eq!(
+        converted.warnings,
+        ["10 nodes of unknown type ZZZZ kept without a type: \
+          n0, n1, n2, n3, n4, n5, n6, n7 and 2 more; first at offset 0x14"]
+    );
+}
+
+/// Damaged files never stop the conversion with a panic: every byte of the
+/// cube scene is changed in turn.
+#[test]
+fn damaged_bytes_do_not_panic() {
+    let good = cube_scene();
+    for i in 0..good.len() {
+        for change in [0x00, 0x7f, 0xff] {
+            let mut bytes = good.clone();
+            bytes[i] = change;
+            let Ok(doc) = crate::mb::parse(bytes) else {
+                continue;
+            };
+            let built = crate::scene::from_mb(&doc);
+            let mut warnings = Vec::new();
+            crate::build::dag::build_hierarchy(&built.graph, &mut warnings);
+            crate::build::mesh::build_meshes(&built.graph, &mut warnings);
+        }
+    }
 }
 
 #[test]

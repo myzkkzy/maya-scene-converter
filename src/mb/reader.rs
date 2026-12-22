@@ -15,8 +15,9 @@
 //! [`NODE_TYPES`] lists the codes seen in the public samples (ADR 0012). An
 //! attribute chunk holds the attribute name (NUL-terminated), a flag byte,
 //! a 32-bit element count when the flag has bit `0x08` (`setAttr -s`), and
-//! the values, big-endian. Chunks that are not understood are counted and
-//! reported, one warning per kind.
+//! the values, big-endian. What is not understood is counted and reported in
+//! one warning per kind, and logged chunk by chunk at the info level (`-v`)
+//! (#23).
 
 use std::collections::BTreeMap;
 
@@ -85,6 +86,7 @@ pub fn to_statements(doc: &Document) -> Converted {
     let mut r = Reader {
         doc,
         out: Converted::default(),
+        current: String::new(),
         skipped: BTreeMap::new(),
     };
     r.header();
@@ -107,9 +109,23 @@ pub fn to_statements(doc: &Document) -> Converted {
 struct Reader<'a> {
     doc: &'a Document,
     out: Converted,
-    /// Chunks not read, by description: count and the first offset.
-    skipped: BTreeMap<String, (usize, usize)>,
+    /// The node created or selected last.
+    current: String,
+    /// What was not read, by description.
+    skipped: BTreeMap<String, Skipped>,
 }
+
+/// Things of one kind that were not read, for one warning.
+struct Skipped {
+    count: usize,
+    /// Offset of the first one.
+    first: usize,
+    /// The attributes or nodes concerned, without repeats, in file order.
+    names: Vec<String>,
+}
+
+/// Names listed in one warning; the rest is only counted.
+const MAX_NAMES: usize = 8;
 
 impl Reader<'_> {
     fn push(&mut self, chunk: &Chunk, command: Command) {
@@ -119,10 +135,45 @@ impl Reader<'_> {
         });
     }
 
+    /// Counts `chunk` under `kind` for the warning of that kind, and logs it
+    /// on its own for `-v`.
+    fn count(&mut self, chunk: &Chunk, kind: String, name: Option<String>) {
+        let tag = chunk.tag_and_form();
+        let reason = kind
+            .strip_prefix(&format!("{tag} chunks "))
+            .unwrap_or(&kind);
+        log::info!(
+            "offset {:#x}: {tag} chunk{}{}: {reason}",
+            chunk.offset,
+            match self.current.as_str() {
+                "" => String::new(),
+                node => format!(" of node {node}"),
+            },
+            name.as_ref().map(|n| format!(", {n}")).unwrap_or_default(),
+        );
+        let entry = self.skipped.entry(kind).or_insert(Skipped {
+            count: 0,
+            first: chunk.offset,
+            names: Vec::new(),
+        });
+        entry.count += 1;
+        if let Some(name) = name.filter(|n| !entry.names.contains(n)) {
+            entry.names.push(name);
+        }
+    }
+
+    /// A chunk that is not read, with its attribute name if it has one.
     fn skip(&mut self, chunk: &Chunk, what: &str) {
-        let key = format!("{} chunks ({what})", chunk.tag_and_form());
-        let entry = self.skipped.entry(key).or_insert((0, chunk.offset));
-        entry.0 += 1;
+        let kind = format!("{} chunks not read ({what})", chunk.tag_and_form());
+        let name = attr_label(chunk, self.doc.data(chunk));
+        self.count(chunk, kind, name);
+    }
+
+    /// A chunk of a known type whose data is not as expected.
+    fn unreadable(&mut self, chunk: &Chunk) {
+        let kind = format!("{} chunks skipped (unexpected data)", chunk.tag_and_form());
+        let name = attr_label(chunk, self.doc.data(chunk));
+        self.count(chunk, kind, name);
     }
 
     fn warn(&mut self, chunk: &Chunk, message: String) {
@@ -131,12 +182,25 @@ impl Reader<'_> {
             .push(format!("offset {:#x}: {message}", chunk.offset));
     }
 
+    /// One warning per kind: how many, which attributes or nodes, and where
+    /// the first one is.
     fn report_skipped(&mut self) {
-        let skipped = std::mem::take(&mut self.skipped);
-        for (what, (count, first)) in skipped {
-            self.out.warnings.push(format!(
-                "{count} {what} are not read (the first at offset {first:#x})"
-            ));
+        for (kind, skipped) in std::mem::take(&mut self.skipped) {
+            let Skipped {
+                count,
+                first,
+                names,
+            } = skipped;
+            let mut list = names[..names.len().min(MAX_NAMES)].join(", ");
+            if names.len() > MAX_NAMES {
+                list += &format!(" and {} more", names.len() - MAX_NAMES);
+            }
+            if !list.is_empty() {
+                list = format!(": {list}");
+            }
+            self.out
+                .warnings
+                .push(format!("{count} {kind}{list}; first at offset {first:#x}"));
         }
     }
 
@@ -177,19 +241,17 @@ impl Reader<'_> {
             return;
         };
         let Some(create) = parse_crea(self.doc.data(crea)) else {
-            self.warn(crea, "unreadable CREA chunk; the node is skipped".into());
+            self.unreadable(crea);
             return;
         };
+        self.current.clone_from(&create.name);
         let node_type = match node_type(code) {
             Some(t) => t.to_string(),
             None => {
-                self.warn(
+                self.count(
                     form,
-                    format!(
-                        "node {:?} has the type code {code}, which is not known; it is kept \
-                         without a type",
-                        create.name
-                    ),
+                    format!("nodes of unknown type {code} kept without a type"),
+                    Some(create.name.clone()),
                 );
                 format!("mb:{code}")
             }
@@ -216,6 +278,7 @@ impl Reader<'_> {
             return;
         };
         let name = c_string(self.doc.data(slct)).0;
+        self.current.clone_from(&name);
         self.push(
             slct,
             Command::Select {
@@ -248,10 +311,7 @@ impl Reader<'_> {
         }
         let data = self.doc.data(chunk);
         let Some(attr) = AttrChunk::parse(data) else {
-            self.warn(
-                chunk,
-                format!("unreadable {} chunk; it is skipped", chunk.tag),
-            );
+            self.unreadable(chunk);
             return;
         };
         let tag = &chunk.tag.0;
@@ -273,7 +333,7 @@ impl Reader<'_> {
                     Some(v) if !v.is_empty() || attr.size.is_some() => {
                         vec![set(AttrData::Values(v.iter().map(number).collect()))]
                     }
-                    _ => return self.unreadable(chunk, &attr.name),
+                    _ => return self.unreadable(chunk),
                 },
             },
             b"DBL2" | b"DBL3" | b"DBL4" => match numbers::<8>(attr.values, f64::from_be_bytes) {
@@ -281,7 +341,7 @@ impl Reader<'_> {
                     ty: format!("double{}", tag[3] as char),
                     values,
                 })],
-                None => return self.unreadable(chunk, &attr.name),
+                None => return self.unreadable(chunk),
             },
             b"FLT2" | b"FLT3" => {
                 match numbers::<4>(attr.values, |b| f32::from_be_bytes(b) as f64) {
@@ -289,20 +349,20 @@ impl Reader<'_> {
                         ty: format!("float{}", tag[3] as char),
                         values,
                     })],
-                    None => return self.unreadable(chunk, &attr.name),
+                    None => return self.unreadable(chunk),
                 }
             }
             b"STR " => vec![set(AttrData::String(c_string(attr.values).0))],
             b"STR#" => match string_array(attr.values) {
                 Some(strings) => vec![set(AttrData::StringArray(strings))],
-                None => return self.unreadable(chunk, &attr.name),
+                None => return self.unreadable(chunk),
             },
             b"I32#" => match numbers::<4>(attr.values, |b| i32::from_be_bytes(b) as f64) {
                 Some(values) => vec![set(AttrData::NumericArray {
                     ty: "Int32Array".into(),
                     values,
                 })],
-                None => return self.unreadable(chunk, &attr.name),
+                None => return self.unreadable(chunk),
             },
             b"MATR" if attr.values.len() == 128 => {
                 let v = numbers::<8>(attr.values, f64::from_be_bytes).expect("128 bytes");
@@ -312,17 +372,14 @@ impl Reader<'_> {
             b"MESH" => match mesh::read(attr.values) {
                 Ok(mesh) => {
                     if let Some(rest) = mesh.unread {
-                        self.warn(
-                            chunk,
-                            format!("mesh data of {:?}: {rest} are not read", attr.name),
-                        );
+                        self.warn(chunk, format!("mesh {}: {rest} are not read", self.current));
                     }
                     mesh.commands
                 }
                 Err(message) => {
                     self.warn(
                         chunk,
-                        format!("mesh data of {:?} is not read: {message}", attr.name),
+                        format!("mesh {}: the shape is not read: {message}", self.current),
                     );
                     return;
                 }
@@ -334,19 +391,10 @@ impl Reader<'_> {
         }
     }
 
-    fn unreadable(&mut self, chunk: &Chunk, attr: &str) {
-        self.warn(
-            chunk,
-            format!(
-                "the {} values of .{attr} do not have the expected size; they are skipped",
-                chunk.tag
-            ),
-        );
-    }
-
     /// The `CONS` list: `CONN` forms of `CWFL` (connections) and `RELA`
     /// (relationships).
     fn connections(&mut self, list: &Chunk) {
+        self.current.clear();
         for conn in list.children() {
             if conn.form_type().is_none() {
                 self.skip(conn, "data in the connection list");
@@ -357,11 +405,11 @@ impl Reader<'_> {
                 match &chunk.tag.0 {
                     b"CWFL" => match parse_cwfl(data) {
                         Some(command) => self.push(chunk, command),
-                        None => self.warn(chunk, "unreadable CWFL chunk; skipped".into()),
+                        None => self.unreadable(chunk),
                     },
                     b"RELA" => match parse_rela(data) {
                         Some(command) => self.push(chunk, command),
-                        None => self.warn(chunk, "unreadable RELA chunk; skipped".into()),
+                        None => self.unreadable(chunk),
                     },
                     _ => self.skip(chunk, "connection data of an unknown kind"),
                 }
@@ -378,6 +426,36 @@ impl Chunk {
             None => self.tag.to_string(),
         }
     }
+}
+
+/// The attribute of an attribute chunk for messages, with element indices
+/// left out (`.xm[]`). `None` for chunks that do not start with a name.
+fn attr_label(chunk: &Chunk, data: &[u8]) -> Option<String> {
+    if matches!(
+        &chunk.tag.0,
+        b"ATTR" | b"SMTD" | b"CREA" | b"CWFL" | b"RELA"
+    ) {
+        return None;
+    }
+    let end = data.iter().position(|&b| b == 0)?;
+    let name = std::str::from_utf8(&data[..end]).ok()?;
+    if !name.starts_with(|c: char| c.is_ascii_alphabetic())
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_.[]:".contains(c))
+    {
+        return None;
+    }
+    let mut label = String::from(".");
+    let mut inside = false;
+    for c in name.chars() {
+        inside = inside && c != ']';
+        if !inside {
+            label.push(c);
+        }
+        inside = inside || c == '[';
+    }
+    Some(label)
 }
 
 /// A `CREA` chunk: flags, name, parent (when the flags have no `0x80`), and
