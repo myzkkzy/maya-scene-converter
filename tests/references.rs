@@ -221,3 +221,76 @@ fn problems_inside_references_are_reported() {
     assert!(text.contains("metersPerUnit = 0.01\n"), "{text}");
     assert!(prim(&text, "p_prop").contains("\"invisible\""), "{text}");
 }
+
+/// A rig that skins a referenced mesh, laid out as Maya writes it: the
+/// deformed shape is made in the scene and moved under the referenced
+/// transform, and the referenced shape becomes its intermediate input.
+#[test]
+fn referenced_meshes_can_be_deformed_by_the_scene() {
+    let dir = work_dir("deformed");
+    std::fs::copy(common::fixture("reference_prop.ma"), dir.join("prop.ma")).unwrap();
+    let (text, warnings) = convert_scene(
+        &dir,
+        "file -r -ns \"p\" -dr 1 -rfn \"pRN\" \"prop.ma\";\n",
+        r#"createNode joint -n "bone";
+createNode fosterParent -n "pRNfosterParent1";
+createNode mesh -n "tileShapeDeformed" -p "pRNfosterParent1";
+	setAttr -k off ".v";
+	setAttr ".vir" yes;
+createNode reference -n "pRN";
+	setAttr ".ed" -type "dataReferenceEdits"
+		"pRN"
+		"pRN" 0
+		"pRN" 5
+		0 "|pRNfosterParent1|tileShapeDeformed" "|p:prop|p:tile" "-s -r "
+		2 "|p:prop|p:tile|p:tileShape" "intermediateObject" " 1"
+		3 "|p:prop|p:tile|p:tileShape.instObjGroups" "p:propSG.dagSetMembers" "-na"
+		5 3 "pRN" "|p:prop|p:tile|p:tileShape.worldMesh" "pRN.placeHolderList[1]" ""
+		5 4 "pRN" "p:propSG.dagSetMembers" "pRN.placeHolderList[2]" "";
+createNode skinCluster -n "skin";
+	setAttr -s 4 ".wl";
+	setAttr ".wl[0:3].w"  1 0 1 1 0 1 1 0 1 1 0 1;
+	setAttr ".pm[0]" -type "matrix" 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1;
+	setAttr ".gm" -type "matrix" 1 0 0 0 0 1 0 0 0 0 1 0 0 1 0 1;
+connectAttr "pRNfosterParent1.msg" "pRN.fp";
+connectAttr "bone.wm" "skin.ma[0]";
+connectAttr "pRN.phl[1]" "skin.ip[0].ig";
+connectAttr "skin.og[0]" "tileShapeDeformed.i";
+connectAttr "tileShapeDeformed.iog" "pRN.phl[2]";
+"#,
+    );
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(text.matches("def Mesh \"").count(), 1, "{text}");
+    let mesh = prim(&text, "p_tile");
+    assert!(mesh.contains("def Mesh \"tileShapeDeformed\""), "{mesh}");
+    assert!(
+        mesh.contains("point3f[] points = [(0, 0, 0), (1, 0, 0)"),
+        "{mesh}"
+    );
+    assert!(mesh.contains("jointWeights = [1, 1, 1, 1]"), "{mesh}");
+    assert!(mesh.contains("p_propMat>"), "{mesh}");
+}
+
+/// Edits use long names, files short ones: the edit still replaces the value.
+#[test]
+fn edits_replace_values_written_with_short_names() {
+    let dir = work_dir("long_names");
+    let prop = std::fs::read_to_string(common::fixture("reference_prop.ma")).unwrap();
+    let pivot = "createNode transform -n \"prop\";\n\tsetAttr \".rp\" -type \"double3\" 1 0 0 ;\n\
+                 \tsetAttr \".r\" -type \"double3\" 0 0 90 ;\n";
+    let prop = prop.replace("createNode transform -n \"prop\";\n", pivot);
+    std::fs::write(dir.join("prop.ma"), prop).unwrap();
+    let (text, warnings) = convert_scene(
+        &dir,
+        "file -r -ns \"p\" -dr 1 -rfn \"pRN\" \"prop.ma\";\n",
+        "createNode reference -n \"pRN\";\n\
+         \tsetAttr \".ed\" -type \"dataReferenceEdits\" \"pRN\" \"pRN\" 3\n\
+         \t\t2 \"p:propMat\" \"color\" \" -type \\\"float3\\\" 0 1 0\"\n\
+         \t\t2 \"p:propMat\" \"colorB\" \" 0.5\"\n\
+         \t\t2 \"|p:prop\" \"rotatePivotX\" \" 3\";\n",
+    );
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(text.contains("diffuseColor = (0, 1, 0.5)"), "{text}");
+    // Rotated by 90 degrees about (3, 0, 0): the origin goes to (3, -3, 0).
+    assert!(prim(&text, "p_prop").contains("(3, -3, 0, 1)"), "{text}");
+}

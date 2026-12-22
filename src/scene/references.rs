@@ -27,7 +27,7 @@
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use super::attr::{AttrPath, Value};
+use super::attr::{AttrPath, Value, short_name_on};
 use super::from_ma::{Builder, flag_string};
 use super::from_mb;
 use super::graph::{AddedAttr, AttrEntry, FileReference, NodeId, Plug};
@@ -259,7 +259,7 @@ impl Builder {
             }
             Edit::SetAttr { node, attr, value } => {
                 let node = self.find(node)?;
-                let path = AttrPath::parse(attr)?;
+                let path = self.long_path(node, attr)?;
                 let set = ma::parser::set_attr_from(value).map_err(|e| e.to_string())?;
                 // Only flags (` -av`, ` -l on`) or a size: no new value.
                 if set.data != AttrData::Values(Vec::new()) {
@@ -307,10 +307,22 @@ impl Builder {
         let (node, attr) = text
             .split_once('.')
             .ok_or_else(|| format!("{text:?} is not a node.attribute"))?;
+        let node = self.find(node)?;
         Ok(Plug {
-            node: self.find(node)?,
-            attr: AttrPath::parse(attr)?,
+            node,
+            attr: self.long_path(node, attr)?,
         })
+    }
+
+    /// Parses the long attribute names of an edit into the short ones that
+    /// the files use.
+    fn long_path(&self, node: NodeId, attr: &str) -> Result<AttrPath, String> {
+        let node_type = &self.built.graph.node(node).node_type;
+        let mut path = AttrPath::parse(attr)?;
+        for segment in &mut path.segments {
+            segment.name = short_name_on(node_type, &segment.name);
+        }
+        Ok(path)
     }
 
     /// The plug that `plug` stands for when it is an element of a reference

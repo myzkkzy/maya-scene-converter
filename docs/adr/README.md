@@ -53,4 +53,4 @@
 | [0021](0021-anim-curve-evaluation.md) | animCurve の評価は AnimX の計算式に従い、公開されていない接線は推測で求める | 採用 |
 | [0022](0022-read-mb-as-ma-commands.md) | .mb は .ma と同じコマンドに直して読み、ノード型と値の書き方は公開サンプルから推測する | 採用 |
 | [0023](0023-usdz-package.md) | usdz は自前の zip で書き、テクスチャを textures/ に入れる | 採用 |
-| [0024](0024-expand-references.md) | リファレンスは同じ Node グラフに展開し、編集の書式は公開シーンから読み取る | 提案 |
+| [0024](0024-expand-references.md) | リファレンスは同じ Node グラフに展開し、編集の書式は公開シーンから読み取る | 採用 |
