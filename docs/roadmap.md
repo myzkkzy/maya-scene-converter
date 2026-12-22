@@ -60,6 +60,7 @@ M0 開発基盤 → M1 静的メッシュ → M2 マテリアル → M3 スキ�
 - [#29](https://github.com/myzkkzy/maya-scene-converter/issues/29) Linux（musl 静的リンク）のビルドと CI を追加する
 - [#30](https://github.com/myzkkzy/maya-scene-converter/issues/30) macOS（Apple Silicon・Intel）のビルドと CI を追加する
 - [#31](https://github.com/myzkkzy/maya-scene-converter/issues/31) OS によるパスの扱いの違いをなくす
+- [#74](https://github.com/myzkkzy/maya-scene-converter/issues/74) v0.2.0 をリリースする
 - [#76](https://github.com/myzkkzy/maya-scene-converter/issues/76) macOS の対応を Apple Silicon だけにする
 
 ## issue の追加

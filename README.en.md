@@ -50,7 +50,7 @@ The results have not been compared with the scenes opened in Maya. Check how imp
 
 ## Installation
 
-`msc` runs on Windows and Linux (both 64-bit, x86-64) and on macOS (Apple silicon). The first release, v0.1.0, is only for Windows; Linux and macOS are included from the next release.
+`msc` runs on Windows and Linux (both 64-bit, x86-64) and on macOS (Apple silicon).
 
 ### Windows
 
