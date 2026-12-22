@@ -78,7 +78,8 @@ SemVer に従う。`feat` → minor、`fix` → patch、破壊的変更 → majo
 1. issue を作り、`build/<issue番号>-rust-<版>` のブランチを切る
 2. `rustup check` などで最新の stable の版を確かめ、`rust-toolchain.toml` の `channel` を書き換える
 3. `cargo fmt --check` / `cargo clippy --all-targets -- -D warnings` / `cargo test` を通す。新しい clippy の警告は、このブランチで直す
-4. `docs/tech-stack.md` の版を書き換え、`build: Rust を <版> に上げる` で PR を出す
+4. Rust に付いてくる musl（Linux 版に組み込まれる C ライブラリ）の版が変わると、リリースのワークフローが失敗する。そのときは `licenses/` の musl の著作権表示を新しい版のものに替える
+5. `docs/tech-stack.md` の版を書き換え、`build: Rust を <版> に上げる` で PR を出す
 
 ## 改行コード
 - リポジトリの [.gitattributes](../.gitattributes) で、テキストファイルの改行を **LF** にそろえる（`.bat` `.cmd` `.ps1` だけ CRLF）。`core.autocrlf` の設定に関係なく、作業ツリーも LF になる
@@ -98,10 +99,19 @@ cargo test
 ## CI
 | ワークフロー | 動くとき | 内容 | issue |
 |---|---|---|---|
-| `ci.yml` | PR・main への push | windows-latest で fmt / clippy / test / release ビルド | [#4](https://github.com/myzkkzy/maya-scene-converter/issues/4) |
-| `release.yml` | `v*` タグ | Windows 用 `msc.exe` を zip にし、リリースノートを付けて GitHub Releases に公開（関係するファイルを変える PR と手動実行では、公開せずに zip とノートだけを作る） | [#28](https://github.com/myzkkzy/maya-scene-converter/issues/28) |
+| `ci.yml` | PR・main への push | windows-latest と ubuntu-latest で fmt / clippy / test / release ビルドと、実行ファイルが単体で動くこと（Linux は、ほかに何も入っていないコンテナで動かす） | [#4](https://github.com/myzkkzy/maya-scene-converter/issues/4)、[#29](https://github.com/myzkkzy/maya-scene-converter/issues/29) |
+| `release.yml` | `v*` タグ | Windows 用と Linux 用の実行ファイルをそれぞれ zip にし、リリースノートを付けて GitHub Releases に公開（関係するファイルを変える PR と手動実行では、公開せずに zip とノートだけを作る） | [#28](https://github.com/myzkkzy/maya-scene-converter/issues/28)、[#29](https://github.com/myzkkzy/maya-scene-converter/issues/29) |
 
-Linux・macOS は M7（[#29](https://github.com/myzkkzy/maya-scene-converter/issues/29)、[#30](https://github.com/myzkkzy/maya-scene-converter/issues/30)）で追加する。
+macOS は [#30](https://github.com/myzkkzy/maya-scene-converter/issues/30) で追加する。
+
+### Linux 版を手元の Windows で作る
+C のコードを使っていないので、Rust に付いてくるリンカーだけで作れる。WSL があれば、そのまま動かして確かめられる。
+
+```powershell
+rustup target add x86_64-unknown-linux-musl
+$env:CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER = 'rust-lld'
+cargo rustc --release --target x86_64-unknown-linux-musl --bin msc -- -C linker-flavor=ld.lld
+```
 
 ## ADR
 技術的な決めごと（使う技術・形式・方針）を増やす・変えるときは [adr/](adr/README.md) に ADR を追加する。既存の ADR は書き換えず、新しい ADR で「置き換え」とする。

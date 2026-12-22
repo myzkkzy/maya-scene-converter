@@ -12,7 +12,7 @@
 | 言語 | Rust 1.100.1（[rust-toolchain.toml](../rust-toolchain.toml) で固定。ローカルと CI で同じ版を使う。[ADR 0013](adr/0013-pin-rust-toolchain.md)）、edition 2024 |
 | ビルド | cargo |
 | Windows のターゲット | `x86_64-pc-windows-msvc`。`.cargo/config.toml` で `-C target-feature=+crt-static` を指定し、VC++ ランタイムも静的リンクする |
-| Linux のターゲット（M7） | `x86_64-unknown-linux-musl`（完全な静的リンク） |
+| Linux のターゲット | `x86_64-unknown-linux-musl`（完全な静的リンク。同じく `+crt-static` を指定する）。Rust に付いてくる musl を組み込むので、zip にその著作権表示（[licenses/](../licenses/)）を入れる |
 | macOS のターゲット（M7） | `aarch64-apple-darwin` / `x86_64-apple-darwin` |
 | 書式・静的解析 | rustfmt、clippy（警告はエラー扱い） |
 | CI | GitHub Actions |

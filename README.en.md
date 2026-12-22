@@ -3,7 +3,7 @@
 
 [日本語](README.md) | English
 
-`msc` is a command-line tool that converts Maya scenes (.ma / .mb) to USD without Maya. It is a single `msc.exe` and needs no other software or libraries.
+`msc` is a command-line tool that converts Maya scenes (.ma / .mb) to USD without Maya. It is a single executable and needs no other software or libraries.
 
 ```powershell
 .\msc.exe character.ma    # writes character.usda next to it
@@ -50,9 +50,11 @@ The results have not been compared with the scenes opened in Maya. Check how imp
 
 ## Installation
 
-`msc` runs on 64-bit Windows.
+`msc` runs on Windows and Linux (both 64-bit, x86-64).
 
-1. Download the latest zip from [Releases](https://github.com/myzkkzy/maya-scene-converter/releases) and extract it
+### Windows
+
+1. Download the latest zip with `windows` in its name from [Releases](https://github.com/myzkkzy/maya-scene-converter/releases) and extract it
 2. Put `msc.exe` in a folder of your choice
    - The file is not signed, so Windows (SmartScreen) may show a warning the first time you run it
 3. Open that folder in PowerShell and check that it runs
@@ -63,14 +65,35 @@ The results have not been compared with the scenes opened in Maya. Check how imp
 
 To call it as `msc` from any folder, add the folder that holds `msc.exe` to the `PATH` environment variable. The examples below assume that you have done so. If not, read `msc` as `.\msc.exe`.
 
+### Linux
+
+It runs on any distribution, whatever versions of the libraries are installed. The first release, v0.1.0, is only for Windows; Linux is included from the next release.
+
+1. Download the latest zip with `linux` in its name from [Releases](https://github.com/myzkkzy/maya-scene-converter/releases) and extract it
+2. Put the `msc` file from the zip in a folder on your `PATH`, such as `~/.local/bin`
+3. Check that it runs
+
+```bash
+msc --version
+```
+
+If it says `Permission denied`, make it executable with `chmod +x msc`. In the examples below, write paths such as `out\hero.usda` with `/`, as in `out/hero.usda`.
+
 ### Building from source
 
-Install [Rust](https://rustup.rs/) and Git, then run the following. It creates `target\release\msc.exe`.
+Install [Rust](https://rustup.rs/) and Git, then run the following. It creates `target\release\msc.exe` (`target/release/msc` on Linux).
 
 ```powershell
 git clone https://github.com/myzkkzy/maya-scene-converter.git
 cd maya-scene-converter
 cargo build --release
+```
+
+To build an executable on Linux that also runs on other computers, run the following instead of the last line. It creates `target/x86_64-unknown-linux-musl/release/msc`.
+
+```bash
+rustup target add x86_64-unknown-linux-musl
+cargo build --release --target x86_64-unknown-linux-musl
 ```
 
 ## Preparing the scene in Maya

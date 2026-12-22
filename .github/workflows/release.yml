@@ -1,6 +1,6 @@
-# Builds the release zip, and publishes it on GitHub Releases when a `v*` tag
-# is pushed (docs/development-workflow.md, ADR 0026). Pull requests that touch
-# the release files, and manual runs, only build the zip and the notes.
+# Builds the release zips, and publishes them on GitHub Releases when a `v*`
+# tag is pushed (docs/development-workflow.md, ADR 0026). Pull requests that
+# touch the release files, and manual runs, only build the zips and the notes.
 name: Release
 
 on:
@@ -8,11 +8,14 @@ on:
     tags: ['v*']
   pull_request:
     paths:
+      - .cargo/config.toml
       - .github/workflows/release.yml
+      - licenses/**
       - scripts/**
       - Cargo.toml
       - Cargo.lock
       - LICENSE
+      - rust-toolchain.toml
   workflow_dispatch:
 
 permissions:
@@ -24,34 +27,27 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  TARGET: x86_64-pc-windows-msvc
   # Do not set RUSTFLAGS here: it would override .cargo/config.toml (+crt-static).
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
-  build:
-    name: build
-    runs-on: windows-latest
-    timeout-minutes: 30
-    defaults:
-      run:
-        shell: bash
+  notes:
+    name: notes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
           # The notes need the history and the tags.
           fetch-depth: 0
 
-      # Installs the toolchain pinned in rust-toolchain.toml (ADR 0013).
-      - name: Install Rust (rust-toolchain.toml)
-        run: |
-          rustup toolchain install
-          rustc --version
-
       - name: Read the version
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           echo "VERSION=$version" >> "$GITHUB_ENV"
-          echo "PACKAGE=msc-$version-$TARGET" >> "$GITHUB_ENV"
 
       - name: Check the tag
         if: github.ref_type == 'tag'
@@ -65,6 +61,53 @@ jobs:
             exit 1
           fi
 
+      - name: Write the notes
+        run: |
+          scripts/release-notes.sh "$VERSION" > notes.md
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the notes
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: notes.md
+          if-no-files-found: error
+          retention-days: 14
+
+  build:
+    name: build (${{ matrix.name }})
+    strategy:
+      matrix:
+        include:
+          - name: windows
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            exe: msc.exe
+          - name: linux
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            exe: msc
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_TARGET: ${{ matrix.target }}
+      EXE: target/${{ matrix.target }}/release/${{ matrix.exe }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # Installs the toolchain pinned in rust-toolchain.toml (ADR 0013).
+      - name: Install Rust (rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          rustup target add "$CARGO_BUILD_TARGET"
+          rustc --version
+
+      - name: Read the version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "PACKAGE=msc-$version-$CARGO_BUILD_TARGET" >> "$GITHUB_ENV"
+
       - name: Test
         run: cargo test --locked
 
@@ -74,19 +117,36 @@ jobs:
       - name: Make the package
         run: |
           mkdir -p "dist/$PACKAGE"
-          cp target/release/msc.exe README.md README.en.md LICENSE "dist/$PACKAGE/"
-          scripts/third-party-licenses.sh "$TARGET" > "dist/$PACKAGE/THIRD-PARTY-LICENSES.txt"
+          cp "$EXE" README.md README.en.md LICENSE "dist/$PACKAGE/"
+          scripts/third-party-licenses.sh "$CARGO_BUILD_TARGET" > "dist/$PACKAGE/THIRD-PARTY-LICENSES.txt"
           cp "$(rustc --print sysroot | tr '\\' '/')/share/doc/rust/COPYRIGHT-library.html" \
             "dist/$PACKAGE/RUST-STD-LICENSES.html"
-          scripts/release-notes.sh "$VERSION" > dist/notes.md
-          cat dist/notes.md >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Zip the package
+      # The Linux executable contains musl, which comes with Rust. Its license
+      # is not in Rust's documents.
+      - name: Add the license of musl
+        if: runner.os == 'Linux'
+        run: |
+          libc=$(rustc --print sysroot)/lib/rustlib/$CARGO_BUILD_TARGET/lib/self-contained/libc.a
+          if ! grep -aqF '1.2.5' "$libc"; then
+            echo "::error::Rust has another version of musl: replace licenses/musl-1.2.5.txt"
+            exit 1
+          fi
+          cp licenses/musl-1.2.5.txt "dist/$PACKAGE/MUSL-LICENSE.txt"
+
+      - name: Zip the package (Windows)
+        if: runner.os == 'Windows'
         shell: pwsh
         run: Compress-Archive "dist/$env:PACKAGE" "dist/$env:PACKAGE.zip"
 
+      # `zip` keeps the permission to run msc.
+      - name: Zip the package (Linux)
+        if: runner.os == 'Linux'
+        run: cd dist && zip -r "$PACKAGE.zip" "$PACKAGE"
+
       # Runs what users download, without the build tools in PATH.
-      - name: Check the package
+      - name: Check the package (Windows)
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $dir = Join-Path $env:RUNNER_TEMP 'msc-release'
@@ -98,29 +158,42 @@ jobs:
           & $msc tests/fixtures/cube.ma -o "$dir\cube.usda"
           if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$dir\cube.usda")) { throw 'conversion failed' }
 
+      # Runs what users download, in a container that holds nothing else.
+      - name: Check the package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          dir=$RUNNER_TEMP/msc-release
+          mkdir -p "$dir/out"
+          unzip -q "dist/$PACKAGE.zip" -d "$dir"
+          tar -C "$dir/$PACKAGE" -c . | docker import - msc-only
+          run=(docker run --rm --network none -v "$PWD/tests/fixtures:/in:ro" -v "$dir/out:/out" msc-only /msc)
+          version=$("${run[@]}" --version)
+          [[ $version == "msc $VERSION" ]] || { echo "::error::unexpected version: $version"; exit 1; }
+          "${run[@]}" /in/cube.ma -o /out/cube.usda
+          [[ -s $dir/out/cube.usda ]] || { echo "::error::conversion failed"; exit 1; }
+
       - name: Upload the package
         uses: actions/upload-artifact@v7
         with:
-          name: release
-          path: |
-            dist/*.zip
-            dist/notes.md
+          name: release-${{ matrix.target }}
+          path: dist/*.zip
           if-no-files-found: error
           retention-days: 14
 
   publish:
     name: publish
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: build
+    needs: [notes, build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - name: Download the package
+      - name: Download the packages and the notes
         uses: actions/download-artifact@v8
         with:
-          name: release
+          pattern: release-*
+          merge-multiple: true
           path: dist
 
       - name: Publish on GitHub Releases

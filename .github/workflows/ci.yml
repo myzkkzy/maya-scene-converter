@@ -1,5 +1,5 @@
 # Checks every pull request and every push to main (docs/development-workflow.md).
-# Linux and macOS are added in milestone M7 (#29, #30).
+# macOS is added in milestone M7 (#30).
 name: CI
 
 on:
@@ -20,18 +20,38 @@ env:
   # Do not set RUSTFLAGS here: it would override .cargo/config.toml (+crt-static).
 
 jobs:
-  windows:
-    name: windows
-    runs-on: windows-latest
+  check:
+    # The rules of the main branch refer to these names.
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            exe: msc.exe
+          - name: linux
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            exe: msc
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      # The tests run on the target that is released.
+      CARGO_BUILD_TARGET: ${{ matrix.target }}
+      EXE: target/${{ matrix.target }}/release/${{ matrix.exe }}
     steps:
       - uses: actions/checkout@v7
 
       # Installs the toolchain pinned in rust-toolchain.toml (ADR 0013).
       - name: Install Rust (rust-toolchain.toml)
-        shell: bash
         run: |
           rustup toolchain install
+          rustup target add "$CARGO_BUILD_TARGET"
           rustc --version
           cargo --version
           expected=$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)
@@ -61,20 +81,28 @@ jobs:
       - name: Build release
         run: cargo build --release --locked
 
-      - name: Check the executable runs on its own
+      - name: Check the executable runs on its own (Windows)
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $dir = Join-Path $env:RUNNER_TEMP 'msc-standalone'
           New-Item -ItemType Directory -Force $dir | Out-Null
-          Copy-Item target/release/msc.exe $dir
+          Copy-Item $env:EXE $dir
           $env:PATH = "$env:SystemRoot\System32"
           & "$dir\msc.exe" --version
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
-      - name: Upload msc.exe
+      # In a container that holds nothing but msc: no libc, no shell.
+      - name: Check the executable runs on its own (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          tar -C "$(dirname "$EXE")" -c msc | docker import - msc-only
+          docker run --rm --network none msc-only /msc --version
+
+      - name: Upload the executable
         uses: actions/upload-artifact@v7
         with:
-          name: msc-${{ github.sha }}-x86_64-pc-windows-msvc
-          path: target/release/msc.exe
+          name: msc-${{ github.sha }}-${{ matrix.target }}
+          path: ${{ env.EXE }}
           if-no-files-found: error
           retention-days: 14
