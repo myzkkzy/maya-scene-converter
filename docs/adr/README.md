@@ -54,3 +54,5 @@
 | [0022](0022-read-mb-as-ma-commands.md) | .mb は .ma と同じコマンドに直して読み、ノード型と値の書き方は公開サンプルから推測する | 採用 |
 | [0023](0023-usdz-package.md) | usdz は自前の zip で書き、テクスチャを textures/ に入れる | 採用 |
 | [0024](0024-expand-references.md) | リファレンスは同じ Node グラフに展開し、編集の書式は公開シーンから読み取る | 採用 |
+| [0025](0025-mit-license.md) | ライセンスを MIT にする | 採用 |
+| [0026](0026-release-by-tag.md) | リリースは Cargo.toml と同じ版のタグで行い、リリースノートはコミットから作る | 採用 |
