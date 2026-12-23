@@ -61,4 +61,4 @@
 | [0029](0029-macos-universal-unsigned.md) | macOS は 1 つの実行ファイルにまとめ、Apple の署名と公証はしない | 置き換え（ADR 0030） |
 | [0030](0030-macos-apple-silicon-only.md) | macOS は Apple Silicon だけに対応し、Apple の署名と公証はしない | 採用（zip の名前は ADR 0031 で置き換え） |
 | [0031](0031-zip-names.md) | リリースの zip の名前は OS と CPU で付ける | 採用 |
-| [0032](0032-bilingual-release-notes.md) | リリースノートは英語と日本語で書き、版ごとのファイルに置く | 提案 |
+| [0032](0032-bilingual-release-notes.md) | リリースノートは英語と日本語で書き、版ごとのファイルに置く | 採用 |
