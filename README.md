@@ -49,7 +49,7 @@ Maya のシーン（.ma / .mb）を、Maya なしで USD に変換するコマ�
 
 ## インストール
 
-Windows と Linux（どちらも 64 ビットの x86-64）、macOS（Apple Silicon）で動きます。最初の v0.1.0 には Windows 版しか無く、Linux 版と macOS 版は次のリリースから入ります。
+Windows と Linux（どちらも 64 ビットの x86-64）、macOS（Apple Silicon）で動きます。
 
 ### Windows
 
