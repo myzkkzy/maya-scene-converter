@@ -55,9 +55,10 @@
 | [0023](0023-usdz-package.md) | usdz は自前の zip で書き、テクスチャを textures/ に入れる | 採用 |
 | [0024](0024-expand-references.md) | リファレンスは同じ Node グラフに展開し、編集の書式は公開シーンから読み取る | 採用 |
 | [0025](0025-mit-license.md) | ライセンスを MIT にする | 採用 |
-| [0026](0026-release-by-tag.md) | リリースは Cargo.toml と同じ版のタグで行い、リリースノートはコミットから作る | 採用（zip の名前は ADR 0031 で置き換え） |
+| [0026](0026-release-by-tag.md) | リリースは Cargo.toml と同じ版のタグで行い、リリースノートはコミットから作る | 採用（zip の名前は ADR 0031、リリースノートの作り方は ADR 0032 で置き換え） |
 | [0027](0027-damaged-scenes.md) | 壊れたシーンでも必ず終わり、正しい USD だけを書く | 採用 |
 | [0028](0028-find-files-of-other-computers.md) | 別の PC のパスは、後ろの部分が長く一致するファイルを探す | 採用 |
 | [0029](0029-macos-universal-unsigned.md) | macOS は 1 つの実行ファイルにまとめ、Apple の署名と公証はしない | 置き換え（ADR 0030） |
 | [0030](0030-macos-apple-silicon-only.md) | macOS は Apple Silicon だけに対応し、Apple の署名と公証はしない | 採用（zip の名前は ADR 0031 で置き換え） |
 | [0031](0031-zip-names.md) | リリースの zip の名前は OS と CPU で付ける | 採用 |
+| [0032](0032-bilingual-release-notes.md) | リリースノートは英語と日本語で書き、版ごとのファイルに置く | 提案 |

@@ -56,6 +56,7 @@ SemVer に従う。`feat` → minor、`fix` → patch、破壊的変更 → majo
 ## リリース
 [ADR 0026](adr/0026-release-by-tag.md) に従う。
 1. `Cargo.toml` の `version` を上げる PR を出してマージする（`cargo build` で `Cargo.lock` も更新する）。タイトルは `build: バージョンを <版> に上げる`
+   - 変更の一覧を `release-notes/<版>.en.md`（英語）と `release-notes/<版>.ja.md`（日本語）に書く（[ADR 0032](adr/0032-bilingual-release-notes.md)）。日本語の下書きは `scripts/release-notes.sh --draft <版>` で作れる
 2. main の CI が通ったら、ユーザーがそのコミットにタグを付けて push する
 
    ```powershell
