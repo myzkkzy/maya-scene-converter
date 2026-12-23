@@ -11,6 +11,7 @@ on:
       - .cargo/config.toml
       - .github/workflows/release.yml
       - licenses/**
+      - release-notes/**
       - scripts/**
       - Cargo.toml
       - Cargo.lock
