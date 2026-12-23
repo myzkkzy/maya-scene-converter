@@ -38,11 +38,6 @@ jobs:
             os: macos-latest
             target: aarch64-apple-darwin
             exe: msc
-          # Runs on Apple silicon with Rosetta 2.
-          - name: macos-intel
-            os: macos-latest
-            target: x86_64-apple-darwin
-            exe: msc
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
