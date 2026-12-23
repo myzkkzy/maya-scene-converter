@@ -83,7 +83,7 @@ If it says `Permission denied`, make it executable with `chmod +x msc`. In the e
 
 It is built for macOS 11 or later, but has only been checked on macOS 26. It is only for Apple silicon (M1 or later) and does not run on Intel Macs.
 
-1. Download the latest zip with `apple-darwin` in its name from [Releases](https://github.com/myzkkzy/maya-scene-converter/releases) and extract it
+1. Download the latest zip with `macos` in its name (`apple-darwin` for v0.2.0) from [Releases](https://github.com/myzkkzy/maya-scene-converter/releases) and extract it
 2. Open the extracted folder in Terminal and check that it runs
 
 ```bash

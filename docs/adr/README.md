@@ -39,7 +39,7 @@
 | [0007](0007-windows-first.md) | 最初は Windows だけを対象にする | 採用 |
 | [0008](0008-sample-scenes-outside-repo.md) | 動作確認用のシーンとローカルのパスは git 管理の外に置く | 採用 |
 | [0009](0009-no-python-in-verification.md) | 検証にも Python を使わない | 採用 |
-| [0010](0010-tool-name-msc.md) | ツール名を msc にする | 採用 |
+| [0010](0010-tool-name-msc.md) | ツール名を msc にする | 採用（zip の名前は ADR 0031 で置き換え） |
 | [0011](0011-github-flow-and-conventional-commits.md) | GitHub flow と Conventional Commits を採用する | 採用（マージの担当は ADR 0016 で置き換え） |
 | [0012](0012-verify-mb-with-public-samples.md) | .mb は公開サンプルで確かめる | 採用 |
 | [0013](0013-pin-rust-toolchain.md) | Rust のツールチェーンを固定する | 採用 |
@@ -55,8 +55,9 @@
 | [0023](0023-usdz-package.md) | usdz は自前の zip で書き、テクスチャを textures/ に入れる | 採用 |
 | [0024](0024-expand-references.md) | リファレンスは同じ Node グラフに展開し、編集の書式は公開シーンから読み取る | 採用 |
 | [0025](0025-mit-license.md) | ライセンスを MIT にする | 採用 |
-| [0026](0026-release-by-tag.md) | リリースは Cargo.toml と同じ版のタグで行い、リリースノートはコミットから作る | 採用 |
+| [0026](0026-release-by-tag.md) | リリースは Cargo.toml と同じ版のタグで行い、リリースノートはコミットから作る | 採用（zip の名前は ADR 0031 で置き換え） |
 | [0027](0027-damaged-scenes.md) | 壊れたシーンでも必ず終わり、正しい USD だけを書く | 採用 |
 | [0028](0028-find-files-of-other-computers.md) | 別の PC のパスは、後ろの部分が長く一致するファイルを探す | 採用 |
 | [0029](0029-macos-universal-unsigned.md) | macOS は 1 つの実行ファイルにまとめ、Apple の署名と公証はしない | 置き換え（ADR 0030） |
-| [0030](0030-macos-apple-silicon-only.md) | macOS は Apple Silicon だけに対応し、Apple の署名と公証はしない | 採用 |
+| [0030](0030-macos-apple-silicon-only.md) | macOS は Apple Silicon だけに対応し、Apple の署名と公証はしない | 採用（zip の名前は ADR 0031 で置き換え） |
+| [0031](0031-zip-names.md) | リリースの zip の名前は OS と CPU で付ける | 提案 |
