@@ -45,10 +45,11 @@ section '速度の改善' "$speed"
 
 cat <<NOTES
 ## 使い方
-使っている OS の zip を展開し、中の \`msc.exe\`（Linux は \`msc\`）を実行します。
+使っている OS の zip を展開し、中の \`msc.exe\`（Linux と macOS は \`msc\`）を実行します。
 
 - Windows：\`msc-$version-x86_64-pc-windows-msvc.zip\`
 - Linux：\`msc-$version-x86_64-unknown-linux-musl.zip\`
+- macOS：\`msc-$version-universal-apple-darwin.zip\`（初めて実行するときの手順は README にあります）
 
 できること・できないことと使い方は [README]($repo_url/blob/v$version/README.md) を見てください。
 

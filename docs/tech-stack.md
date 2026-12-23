@@ -4,7 +4,7 @@
 - Maya がない環境で動く（[ADR 0003](adr/0003-parse-ma-mb-without-maya.md)）
 - 実行時に追加のライブラリ・ランタイム（Python・.NET・VC++ 再頒布パッケージなど）が要らない、単一の実行ファイル（[ADR 0001](adr/0001-rust-single-binary.md)）
 - 出力は USD（[ADR 0002](adr/0002-write-usda-without-openusd.md)）
-- 最初は Windows、後で Linux・macOS（[ADR 0007](adr/0007-windows-first.md)）
+- Windows・Linux・macOS で動く（v0.1.0 は Windows だけ。[ADR 0007](adr/0007-windows-first.md)）
 
 ## 言語・ツールチェーン
 | 項目 | 選択 |
@@ -13,7 +13,7 @@
 | ビルド | cargo |
 | Windows のターゲット | `x86_64-pc-windows-msvc`。`.cargo/config.toml` で `-C target-feature=+crt-static` を指定し、VC++ ランタイムも静的リンクする |
 | Linux のターゲット | `x86_64-unknown-linux-musl`（完全な静的リンク。同じく `+crt-static` を指定する）。Rust に付いてくる musl を組み込むので、zip にその著作権表示（[licenses/](../licenses/)）を入れる |
-| macOS のターゲット（M7） | `aarch64-apple-darwin` / `x86_64-apple-darwin` |
+| macOS のターゲット | `aarch64-apple-darwin` と `x86_64-apple-darwin`。`lipo` で 1 つの実行ファイルにまとめる（[ADR 0029](adr/0029-macos-universal-unsigned.md)）。C ライブラリは macOS のものを使う |
 | 書式・静的解析 | rustfmt、clippy（警告はエラー扱い） |
 | CI | GitHub Actions |
 

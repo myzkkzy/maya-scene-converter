@@ -58,3 +58,4 @@
 | [0026](0026-release-by-tag.md) | リリースは Cargo.toml と同じ版のタグで行い、リリースノートはコミットから作る | 採用 |
 | [0027](0027-damaged-scenes.md) | 壊れたシーンでも必ず終わり、正しい USD だけを書く | 採用 |
 | [0028](0028-find-files-of-other-computers.md) | 別の PC のパスは、後ろの部分が長く一致するファイルを探す | 採用 |
+| [0029](0029-macos-universal-unsigned.md) | macOS は 1 つの実行ファイルにまとめ、Apple の署名と公証はしない | 採用 |

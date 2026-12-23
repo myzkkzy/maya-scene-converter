@@ -49,7 +49,7 @@ Maya のシーン（.ma / .mb）を、Maya なしで USD に変換するコマ�
 
 ## インストール
 
-Windows と Linux（どちらも 64 ビットの x86-64）で動きます。
+Windows と Linux（どちらも 64 ビットの x86-64）、macOS（Apple Silicon と Intel）で動きます。最初の v0.1.0 には Windows 版しか無く、Linux 版と macOS 版は次のリリースから入ります。
 
 ### Windows
 
@@ -66,7 +66,7 @@ Windows と Linux（どちらも 64 ビットの x86-64）で動きます。
 
 ### Linux
 
-ディストリビューションやライブラリの版に関係なく動きます。最初の v0.1.0 には Windows 版しか無く、Linux 版は次のリリースから入ります。
+ディストリビューションやライブラリの版に関係なく動きます。
 
 1. [Releases](https://github.com/myzkkzy/maya-scene-converter/releases) から最新版の zip（名前に `linux` が入ったもの）をダウンロードして展開する
 2. 中の `msc` を、`~/.local/bin` など `PATH` の通ったフォルダに置く
@@ -78,9 +78,24 @@ msc --version
 
 `Permission denied` と出るときは、`chmod +x msc` で実行できるようにします。以下の例の `out\hero.usda` は、`out/hero.usda` のように `/` で書いてください。
 
+### macOS
+
+macOS 11 以降で動く作りですが、確かめているのは macOS 26 だけです。
+
+1. [Releases](https://github.com/myzkkzy/maya-scene-converter/releases) から最新版の zip（名前に `apple-darwin` が入ったもの）をダウンロードして展開する。Apple Silicon でも Intel でも同じファイルです
+2. ターミナルで展開したフォルダを開き、動くことを確かめる
+
+```bash
+./msc --version
+```
+
+Apple の署名と公証を受けていないので、初めて実行するときは止められます。その場合は、「システム設定」の「プライバシーとセキュリティ」を開き、下のほうに出る `msc` の「このまま開く」を押してから、もう一度実行してください（[Apple の説明](https://support.apple.com/ja-jp/102445)）。
+
+`msc` だけで呼び出したいときは、`PATH` の通ったフォルダ（`/usr/local/bin` など）に移します。以下の例のパスは、Linux と同じく `/` で書いてください。
+
 ### ソースからビルドする
 
-[Rust](https://rustup.rs/) と Git を入れてから、次を実行します。`target\release\msc.exe`（Linux では `target/release/msc`）ができます。
+[Rust](https://rustup.rs/) と Git を入れてから、次を実行します。`target\release\msc.exe`（Linux と macOS では `target/release/msc`）ができます。
 
 ```powershell
 git clone https://github.com/myzkkzy/maya-scene-converter.git
