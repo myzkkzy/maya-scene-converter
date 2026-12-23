@@ -60,4 +60,4 @@
 | [0028](0028-find-files-of-other-computers.md) | 別の PC のパスは、後ろの部分が長く一致するファイルを探す | 採用 |
 | [0029](0029-macos-universal-unsigned.md) | macOS は 1 つの実行ファイルにまとめ、Apple の署名と公証はしない | 置き換え（ADR 0030） |
 | [0030](0030-macos-apple-silicon-only.md) | macOS は Apple Silicon だけに対応し、Apple の署名と公証はしない | 採用（zip の名前は ADR 0031 で置き換え） |
-| [0031](0031-zip-names.md) | リリースの zip の名前は OS と CPU で付ける | 提案 |
+| [0031](0031-zip-names.md) | リリースの zip の名前は OS と CPU で付ける | 採用 |
