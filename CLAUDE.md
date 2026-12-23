@@ -14,4 +14,4 @@ Maya のシーン（.ma / .mb）を、Maya なしで USD に変換する CLI ツ
 - ローカルのパスは `CLAUDE.local.md` にだけ書く。docs・コード・コミット・issue・PR には書かない
 - 動作確認用のシーンは `samples/`（git 管理外）に置き、コミットしない。.mb は公開サンプルで確かめ、ダウンロードの前にユーザーに確認する（[ADR 0008](docs/adr/0008-sample-scenes-outside-repo.md)、[0012](docs/adr/0012-verify-mb-with-public-samples.md)）
 - 技術的な決めごとを増やす・変えるときは ADR を追加し、ユーザーに確認する
-- ドキュメントとコミットの要約は日本語、コード内の識別子とコメントは英語
+- ドキュメントとコミットの要約は日本語（`README.md` だけは英語。日本語版の `README.ja.md` と同時に直す）、コード内の識別子とコメントは英語

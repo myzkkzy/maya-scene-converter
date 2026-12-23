@@ -1,101 +1,102 @@
+<!-- README.ja.md is the Japanese version. Change both together. -->
 # maya-scene-converter
 
-日本語 | [English](README.en.md)
+English | [日本語](README.ja.md)
 
-Maya のシーン（.ma / .mb）を、Maya なしで USD に変換するコマンドラインツール `msc` です。実行ファイル 1 つだけで動き、ほかのソフトやライブラリは要りません。
+`msc` is a command-line tool that converts Maya scenes (.ma / .mb) to USD without Maya. It is a single executable and needs no other software or libraries.
 
 ```powershell
-.\msc.exe character.ma    # 同じ場所に character.usda ができる
+.\msc.exe character.ma    # writes character.usda next to it
 ```
 
-- [できること](#できること) / [できないこと](#できないこと)
-- [インストール](#インストール)
-- [Maya での準備](#maya-での準備)
-- [使い方](#使い方) / [オプション](#オプション)
-- [うまくいかないとき](#うまくいかないとき)
-- [開発者向け](#開発者向け)
+- [What it converts](#what-it-converts) / [What it does not convert](#what-it-does-not-convert)
+- [Installation](#installation)
+- [Preparing the scene in Maya](#preparing-the-scene-in-maya)
+- [Usage](#usage) / [Options](#options)
+- [Troubleshooting](#troubleshooting)
+- [For developers](#for-developers)
 
-## できること
+## What it converts
 
-| 種類 | 変換するもの |
+| Kind | What is converted |
 |---|---|
-| メッシュ | 頂点・面（四角形や多角形のまま。穴のある面だけ三角形に分割）、UV セット、ハード・ソフトエッジから計算した法線 |
-| 階層 | メッシュかジョイントを下に持つグループと、その移動・回転・スケール |
-| マテリアル | lambert・blinn・phong・standardSurface・aiStandardSurface を UsdPreviewSurface に変換。面ごとの割り当ても可 |
-| テクスチャ | file ノードの画像と、接空間の法線マップ。リピート・オフセット・回転 |
-| スキン | ジョイントと、skinCluster のウェイト |
-| アニメーション | ジョイントとトランスフォームの移動・回転・スケールのキー。1 フレームごとの値にする |
-| リファレンス | `file -r` で参照したシーンと、参照元で加えた変更（.ma のシーンのみ） |
-| シーンの設定 | 長さの単位、フレームレート、上方向の軸（Y / Z） |
+| Meshes | Vertices, faces (quads and polygons are kept; only faces with holes are split into triangles), UV sets, and normals computed from hard and soft edges |
+| Hierarchy | Groups that have meshes or joints below them, with their translation, rotation and scale |
+| Materials | lambert, blinn, phong, standardSurface and aiStandardSurface, as UsdPreviewSurface. Per-face assignments work too |
+| Textures | Images of file nodes and tangent-space normal maps, with repeat, offset and rotation |
+| Skinning | Joints and skinCluster weights |
+| Animation | Translation, rotation and scale keys of joints and transforms, written as one value per frame |
+| References | Scenes referenced with `file -r`, and the changes made to them in the referencing scene (.ma scenes only) |
+| Scene settings | Unit of length, frame rate and up axis (Y / Z) |
 
-出力は `.usda`（テキスト）か `.usdz`（テクスチャも入った 1 つのファイル）です。
+The output is `.usda` (text) or `.usdz` (a single file that includes the textures).
 
-**.ma を使うことをおすすめします。** .mb は中身が公開されていない形式で、読めるものが限られます。今のところ、.mb ではアニメーションのキー、blinn・phong・standardSurface などのマテリアル、リファレンスは変換されません。
+**We recommend .ma.** The .mb format is not public, and only part of it can be read. For now, animation keys, materials such as blinn, phong and standardSurface, and references are not converted from .mb files.
 
-## できないこと
+## What it does not convert
 
-次のものは警告を出して飛ばすか、近いものに置き換えて、変換を続けます。
+The following are skipped or replaced by something close, with a warning, and the conversion goes on.
 
-- **ヒストリーが残っていて、形がファイルに入っていないメッシュ**：形を計算し直せるのは Maya だけなので、出力されません（[Maya での準備](#maya-での準備)）
-- **skinCluster 以外の変形**：ブレンドシェイプ・ラティスなどは反映されず、変形前の形になります
-- **コンストレイント・IK・エクスプレッションによる動き**：キーの付いた動きだけを変換します
-- **NURBS・カーブ・カメラ・ライト**
-- **上の表に無いシェーダー**：灰色のマテリアルになります
-- **file 以外のテクスチャ**（ramp・checker など）**と、高さのバンプマップ**
-- **ロックされた法線**：ハード・ソフトエッジから計算した法線になります
-- **UDIM のテクスチャ**：ファイル名をそのまま書くだけです
+- **Meshes with construction history whose shape is not in the file**: only Maya can compute the shape, so they are not written (see [Preparing the scene in Maya](#preparing-the-scene-in-maya))
+- **Deformers other than skinCluster**: blend shapes, lattices and so on are ignored, and the undeformed shape is written
+- **Motion from constraints, IK and expressions**: only keyed motion is converted
+- **NURBS, curves, cameras and lights**
+- **Shaders that are not in the table above**: they become a grey material
+- **Textures other than file nodes** (ramp, checker and so on) **and height bump maps**
+- **Locked normals**: normals are computed from hard and soft edges instead
+- **UDIM textures**: the file name is written as it is
 
-変換結果を Maya で開いて比べる確認はしていません。大事なデータは、読み込んだ先で見た目を確かめてください。
+The results have not been compared with the scenes opened in Maya. Check how important data looks in the software you load it into.
 
-## インストール
+## Installation
 
-Windows と Linux（どちらも 64 ビットの x86-64）、macOS（Apple Silicon）で動きます。
+`msc` runs on Windows and Linux (both 64-bit, x86-64) and on macOS (Apple silicon).
 
 ### Windows
 
-1. [Releases](https://github.com/myzkkzy/maya-scene-converter/releases) から最新版の zip（名前に `windows` が入ったもの）をダウンロードして展開する
-2. `msc.exe` を好きなフォルダに置く
-   - 署名をしていないので、初めて実行するときに Windows の警告（SmartScreen）が出ることがあります
-3. そのフォルダを PowerShell で開き、動くことを確かめる
+1. Download the latest zip with `windows` in its name from [Releases](https://github.com/myzkkzy/maya-scene-converter/releases) and extract it
+2. Put `msc.exe` in a folder of your choice
+   - The file is not signed, so Windows (SmartScreen) may show a warning the first time you run it
+3. Open that folder in PowerShell and check that it runs
 
 ```powershell
 .\msc.exe --version
 ```
 
-どのフォルダからでも `msc` だけで呼び出したいときは、`msc.exe` を置いたフォルダを環境変数 `PATH` に追加します。以下の例は、追加した場合の書き方です。追加していなければ、`msc` を `.\msc.exe` に読み替えてください。
+To call it as `msc` from any folder, add the folder that holds `msc.exe` to the `PATH` environment variable. The examples below assume that you have done so. If not, read `msc` as `.\msc.exe`.
 
 ### Linux
 
-ディストリビューションやライブラリの版に関係なく動きます。
+It runs on any distribution, whatever versions of the libraries are installed.
 
-1. [Releases](https://github.com/myzkkzy/maya-scene-converter/releases) から最新版の zip（名前に `linux` が入ったもの）をダウンロードして展開する
-2. 中の `msc` を、`~/.local/bin` など `PATH` の通ったフォルダに置く
-3. 動くことを確かめる
+1. Download the latest zip with `linux` in its name from [Releases](https://github.com/myzkkzy/maya-scene-converter/releases) and extract it
+2. Put the `msc` file from the zip in a folder on your `PATH`, such as `~/.local/bin`
+3. Check that it runs
 
 ```bash
 msc --version
 ```
 
-`Permission denied` と出るときは、`chmod +x msc` で実行できるようにします。以下の例の `out\hero.usda` は、`out/hero.usda` のように `/` で書いてください。
+If it says `Permission denied`, make it executable with `chmod +x msc`. In the examples below, write paths such as `out\hero.usda` with `/`, as in `out/hero.usda`.
 
 ### macOS
 
-macOS 11 以降で動く作りですが、確かめているのは macOS 26 だけです。Apple Silicon（M1 以降）専用で、Intel の Mac では動きません。
+It is built for macOS 11 or later, but has only been checked on macOS 26. It is only for Apple silicon (M1 or later) and does not run on Intel Macs.
 
-1. [Releases](https://github.com/myzkkzy/maya-scene-converter/releases) から最新版の zip（名前に `apple-darwin` が入ったもの）をダウンロードして展開する
-2. ターミナルで展開したフォルダを開き、動くことを確かめる
+1. Download the latest zip with `apple-darwin` in its name from [Releases](https://github.com/myzkkzy/maya-scene-converter/releases) and extract it
+2. Open the extracted folder in Terminal and check that it runs
 
 ```bash
 ./msc --version
 ```
 
-Apple の署名と公証を受けていないので、初めて実行するときは止められます。その場合は、「システム設定」の「プライバシーとセキュリティ」を開き、下のほうに出る `msc` の「このまま開く」を押してから、もう一度実行してください（[Apple の説明](https://support.apple.com/ja-jp/102445)）。
+The file is not signed and notarized by Apple, so macOS blocks it the first time. If that happens, open **Privacy & Security** in **System Settings**, click **Open Anyway** next to `msc` near the bottom, and run it again (see [Apple's description](https://support.apple.com/en-us/102445)).
 
-`msc` だけで呼び出したいときは、`PATH` の通ったフォルダ（`/usr/local/bin` など）に移します。以下の例のパスは、Linux と同じく `/` で書いてください。
+To call it as `msc`, move it to a folder on your `PATH`, such as `/usr/local/bin`. As on Linux, write the paths in the examples below with `/`.
 
-### ソースからビルドする
+### Building from source
 
-[Rust](https://rustup.rs/) と Git を入れてから、次を実行します。`target\release\msc.exe`（Linux と macOS では `target/release/msc`）ができます。
+Install [Rust](https://rustup.rs/) and Git, then run the following. It creates `target\release\msc.exe` (`target/release/msc` on Linux and macOS).
 
 ```powershell
 git clone https://github.com/myzkkzy/maya-scene-converter.git
@@ -103,95 +104,95 @@ cd maya-scene-converter
 cargo build --release
 ```
 
-Linux で、ほかの PC でも動く実行ファイルを作るときは、最後の行の代わりに次を実行します。`target/x86_64-unknown-linux-musl/release/msc` ができます。
+To build an executable on Linux that also runs on other computers, run the following instead of the last line. It creates `target/x86_64-unknown-linux-musl/release/msc`.
 
 ```bash
 rustup target add x86_64-unknown-linux-musl
 cargo build --release --target x86_64-unknown-linux-musl
 ```
 
-## Maya での準備
+## Preparing the scene in Maya
 
-シーンを自分で保存し直せるなら、先に次のようにしておくと確実です。
+If you can save the scene again yourself, these steps make the conversion more reliable.
 
-- ヒストリーを削除する。スキンの付いたメッシュは、スキンが消えないように「デフォーマ以外のヒストリ」だけを削除する
-- コンストレイントや IK で動かしているものは、ジョイントやトランスフォームのキーにベイクする
-- Maya ASCII（.ma）で保存する
+- Delete the construction history. For skinned meshes, delete only the non-deformer history, so that the skin is kept
+- Bake anything moved by constraints or IK to keys on the joints or transforms
+- Save as Maya ASCII (.ma)
 
-## 使い方
+## Usage
 
-### 1 つのシーンを変換する
-
-```powershell
-msc scene.ma                    # scene.ma と同じ場所に scene.usda
-msc scene.ma -o out\hero.usda   # 出力先とファイル名を決める
-msc scene.ma -o out/            # out フォルダ（無ければ作る）に scene.usda
-msc scene.ma --copy-textures    # テクスチャも textures フォルダにコピーする
-msc scene.ma --format usdz      # テクスチャも入った scene.usdz を作る
-```
-
-出力先に同じ名前の USD があれば上書きします（`textures` フォルダにある別の画像は残し、番号を付けてコピーします）。空白のあるパスは `"` で囲みます。
-
-ほかのフォルダや PC に渡すときは、`--copy-textures` か `--format usdz` を使ってください。どちらも付けないと、USD は元の場所のテクスチャを参照します。
-
-usdz で使える画像は、USD の決まりでは PNG・JPEG・EXR・AVIF だけです。TGA や TIFF なども警告を出して入れますが、読み込むソフトによっては表示されません。その場合は `--copy-textures` を使うか、画像を PNG などに変えてください。
-
-### フォルダの中をまとめて変換する
+### Converting one scene
 
 ```powershell
-msc scenes -o out               # scenes の中の .ma / .mb をすべて変換
-msc scenes -o out --recursive   # サブフォルダの中も変換
+msc scene.ma                    # writes scene.usda next to scene.ma
+msc scene.ma -o out\hero.usda   # choose the folder and the file name
+msc scene.ma -o out/            # writes scene.usda to the folder out (created if needed)
+msc scene.ma --copy-textures    # also copies the textures to a textures folder
+msc scene.ma --format usdz      # writes scene.usdz with the textures inside
 ```
 
-1 つが失敗しても残りの変換を続け、最後に結果の一覧を表示します。同じフォルダに同じ名前の .ma と .mb があるときは、.mb の出力が `<名前>_mb.usda` になります。
+A USD file with the same name in the output folder is overwritten. (A different image that is already in the `textures` folder is kept, and the copy gets a number.) Put paths that contain spaces in `"` quotes.
 
-### アニメーションの範囲を決める
+To hand the result to another folder or PC, use `--copy-textures` or `--format usdz`. Without either, the USD file refers to the textures in their original place.
+
+USD allows only PNG, JPEG, EXR and AVIF images in usdz files. Others, such as TGA and TIFF, are included with a warning, but some software does not show them. In that case use `--copy-textures`, or convert the images to PNG or another allowed format.
+
+### Converting a folder
 
 ```powershell
-msc walk.ma --frame-range 1:24  # 1〜24 フレームだけ
-msc walk.ma --no-anim           # アニメーションなし
+msc scenes -o out               # converts every .ma / .mb in scenes
+msc scenes -o out --recursive   # includes subfolders
 ```
 
-`--frame-range` を付けなければ、シーンに保存された再生範囲を使います。
+If one scene fails, the others are still converted, and a list of the results is shown at the end. When a folder holds a .ma and a .mb with the same name, the output of the .mb is named `<name>_mb.usda`.
 
-## オプション
+### Choosing the animation range
 
-| オプション | 意味 |
+```powershell
+msc walk.ma --frame-range 1:24  # only frames 1 to 24
+msc walk.ma --no-anim           # no animation
+```
+
+Without `--frame-range`, the playback range saved in the scene is used.
+
+## Options
+
+| Option | Meaning |
 |---|---|
-| `-o`, `--output <パス>` | 出力先のファイル（`.usda` か `.usdz`）かフォルダ。まだ無いフォルダは最後に `/` を付ける。省略すると入力と同じ場所 |
-| `--format <形式>` | `usda`（既定）か `usdz` |
-| `--recursive` | フォルダを変換するとき、サブフォルダの中も変換する |
-| `--frame-range <開始:終了>` | アニメーションを書き出すフレームの範囲 |
-| `--no-anim` | アニメーションを書き出さない |
-| `--no-skin` | ジョイントとウェイトを書き出さない（メッシュは変形前の形） |
-| `--copy-textures` | テクスチャを出力先の `textures` フォルダにコピーする（usdz では不要） |
-| `-v`, `--verbose` | 詳しいログを出す（`-vv`、`-vvv` でさらに詳しく） |
-| `-h`, `--help` | ヘルプを表示する |
-| `-V`, `--version` | バージョンを表示する |
+| `-o`, `--output <path>` | Output file (`.usda` or `.usdz`) or folder. End the path of a new folder with `/`. The default is next to the input |
+| `--format <format>` | `usda` (default) or `usdz` |
+| `--recursive` | When converting a folder, include its subfolders |
+| `--frame-range <start:end>` | Range of frames to write the animation for |
+| `--no-anim` | Do not write animation |
+| `--no-skin` | Do not write joints and weights (meshes keep their undeformed shape) |
+| `--copy-textures` | Copy the textures to a `textures` folder next to the output (not needed for usdz) |
+| `-v`, `--verbose` | Show a detailed log (`-vv` and `-vvv` show more) |
+| `-h`, `--help` | Show the help |
+| `-V`, `--version` | Show the version |
 
-終了コードは、成功（警告ありも含む）が 0、変換の失敗が 1、オプションの誤りが 2 です。
+The exit code is 0 on success (also with warnings), 1 when a conversion fails and 2 for wrong options.
 
-## うまくいかないとき
+## Troubleshooting
 
-変換できなかったものは `WARN` で始まる行に出ます。
+Whatever could not be converted is shown on lines that start with `WARN`.
 
-| 警告の一部 | 原因と対処 |
+| Part of the warning | Cause and what to do |
 |---|---|
-| `construction history (...), which is not evaluated` | ヒストリーが残っていて形が入っていない。Maya でヒストリーを削除して保存し直す |
-| `no vertices or faces in the file` | メッシュの形がファイルに入っていない。Maya でヒストリーを削除して保存し直す |
-| `texture ... not found` | 画像が見つからない。シーンと同じフォルダ（または `sourceimages`）に置いて、もう一度変換する |
-| `reference ... not found` | 参照先のシーンが見つからない。参照元のシーンと同じフォルダに置いて、もう一度変換する |
-| `shader type ... is not supported; using grey` | 対応していないシェーダー。Maya で standardSurface などに替えるか、読み込んだ先で設定する |
-| `skipped unsupported command` | 変換に使わないコマンドを読み飛ばした。見た目に問題がなければ気にしなくてよい |
+| `construction history (...), which is not evaluated` | The mesh has history and its shape is not in the file. Delete the history in Maya and save again |
+| `no vertices or faces in the file` | The shape of the mesh is not in the file. Delete the history in Maya and save again |
+| `texture ... not found` | The image was not found. Put it in the folder of the scene (or in `sourceimages`) and convert again |
+| `reference ... not found` | The referenced scene was not found. Put it in the folder of the referencing scene and convert again |
+| `shader type ... is not supported; using grey` | The shader is not supported. Replace it with standardSurface or similar in Maya, or set up the material after loading |
+| `skipped unsupported command` | A command that the conversion does not use was skipped. You can ignore it if the result looks right |
 
-解決しないときは、`-v` を付けたときの表示を添えて [Issues](https://github.com/myzkkzy/maya-scene-converter/issues) に知らせてください。表示にはファイルのパスやノードの名前が含まれるので、公開してよいか確かめてから貼ってください。
+If that does not help, open an [issue](https://github.com/myzkkzy/maya-scene-converter/issues) with the output of `-v`. The output contains file paths and node names, so check that you can make them public before posting.
 
-## 開発者向け
+## For developers
 
-設計・テスト・開発の進め方は [docs/README.md](docs/README.md)、これからの予定は [docs/roadmap.md](docs/roadmap.md) にあります。
+The design, tests and workflow are described in [docs/README.md](docs/README.md), and the plans in [docs/roadmap.md](docs/roadmap.md) (both in Japanese).
 
-## ライセンス
+## License
 
-[MIT](LICENSE) です。配布する zip には、組み込んでいるライブラリのライセンスも入っています。
+[MIT](LICENSE). The released zip also contains the licenses of the libraries that are built in.
 
-Maya は Autodesk, Inc. の商標です。このツールは Autodesk とは関係がありません。
+Maya is a trademark of Autodesk, Inc. This tool is not affiliated with Autodesk.
