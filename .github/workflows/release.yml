@@ -122,7 +122,7 @@ jobs:
       - name: Make the package
         run: |
           mkdir -p "dist/$PACKAGE"
-          cp "$EXE" README.md README.en.md LICENSE "dist/$PACKAGE/"
+          cp "$EXE" README.md README.ja.md LICENSE "dist/$PACKAGE/"
           scripts/third-party-licenses.sh "$CARGO_BUILD_TARGET" > "dist/$PACKAGE/THIRD-PARTY-LICENSES.txt"
           cp "$(rustc --print sysroot | tr '\\' '/')/share/doc/rust/COPYRIGHT-library.html" \
             "dist/$PACKAGE/RUST-STD-LICENSES.html"
