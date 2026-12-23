@@ -49,7 +49,7 @@ Maya のシーン（.ma / .mb）を、Maya なしで USD に変換するコマ�
 
 ## インストール
 
-Windows と Linux（どちらも 64 ビットの x86-64）、macOS（Apple Silicon と Intel）で動きます。最初の v0.1.0 には Windows 版しか無く、Linux 版と macOS 版は次のリリースから入ります。
+Windows と Linux（どちらも 64 ビットの x86-64）、macOS（Apple Silicon）で動きます。最初の v0.1.0 には Windows 版しか無く、Linux 版と macOS 版は次のリリースから入ります。
 
 ### Windows
 
@@ -80,9 +80,9 @@ msc --version
 
 ### macOS
 
-macOS 11 以降で動く作りですが、確かめているのは macOS 26 だけです。
+macOS 11 以降で動く作りですが、確かめているのは macOS 26 だけです。Apple Silicon（M1 以降）専用で、Intel の Mac では動きません。
 
-1. [Releases](https://github.com/myzkkzy/maya-scene-converter/releases) から最新版の zip（名前に `apple-darwin` が入ったもの）をダウンロードして展開する。Apple Silicon でも Intel でも同じファイルです
+1. [Releases](https://github.com/myzkkzy/maya-scene-converter/releases) から最新版の zip（名前に `apple-darwin` が入ったもの）をダウンロードして展開する
 2. ターミナルで展開したフォルダを開き、動くことを確かめる
 
 ```bash

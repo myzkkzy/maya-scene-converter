@@ -9,7 +9,7 @@
 ## 決定
 - **版**：`Cargo.toml` の `version` を先に PR で上げ、main のそのコミットにタグ `v<version>` を付ける。タグが `Cargo.toml` と違うとき・main に無いコミットのときは、ワークフローを失敗させて公開しない
 - **試しのリリース**：`0.1.0-rc.1` のように `-` の付く版は、GitHub の prerelease として公開する
-- **zip**：`msc-<版>-<ターゲット>.zip`（[ADR 0010](0010-tool-name-msc.md)）。ターゲットは `x86_64-pc-windows-msvc` と、v0.1.0 の次から `x86_64-unknown-linux-musl` と `universal-apple-darwin`（[ADR 0029](0029-macos-universal-unsigned.md)）。`msc.exe`（Linux と macOS は `msc`）・`README.md`・`README.en.md`（英語版。v0.1.0 の次から）・`LICENSE`・`THIRD-PARTY-LICENSES.txt`（組み込んだ crate のライセンス）・`RUST-STD-LICENSES.html`（Rust の標準ライブラリのライセンス）を入れる。Linux の zip には、組み込まれる musl の著作権表示 `MUSL-LICENSE.txt` も入れる。ライセンスのファイルが無い crate があれば失敗させる
+- **zip**：`msc-<版>-<ターゲット>.zip`（[ADR 0010](0010-tool-name-msc.md)）。ターゲットは `x86_64-pc-windows-msvc` と、v0.1.0 の次から `x86_64-unknown-linux-musl` と `aarch64-apple-darwin`（[ADR 0030](0030-macos-apple-silicon-only.md)）。`msc.exe`（Linux と macOS は `msc`）・`README.md`・`README.en.md`（英語版。v0.1.0 の次から）・`LICENSE`・`THIRD-PARTY-LICENSES.txt`（組み込んだ crate のライセンス）・`RUST-STD-LICENSES.html`（Rust の標準ライブラリのライセンス）を入れる。Linux の zip には、組み込まれる musl の著作権表示 `MUSL-LICENSE.txt` も入れる。ライセンスのファイルが無い crate があれば失敗させる
 - **リリースノート**：前のタグからのコミットのうち、`feat`・`fix`・`perf` と互換性のない変更を並べる。正式版では rc のタグを飛ばし、前の正式版からの変更をすべて載せる
 - **道具**：ノートとライセンスの一覧は `scripts/` の bash スクリプトで作る
 - **確認**：リリースに関わるファイルを変える PR と手動実行では、公開の手前まで（ビルド・zip・ノート）を動かす。書き込み権限は、タグのときだけ動く公開のジョブにだけ与える

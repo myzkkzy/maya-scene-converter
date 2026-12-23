@@ -81,25 +81,22 @@ jobs:
         include:
           - name: windows
             os: windows-latest
-            package: x86_64-pc-windows-msvc
-            targets: x86_64-pc-windows-msvc
+            target: x86_64-pc-windows-msvc
             exe: msc.exe
           - name: linux
             os: ubuntu-latest
-            package: x86_64-unknown-linux-musl
-            targets: x86_64-unknown-linux-musl
+            target: x86_64-unknown-linux-musl
             exe: msc
-          # One executable for Apple silicon and Intel (ADR 0029).
+          # Only Apple silicon (ADR 0030).
           - name: macos
             os: macos-latest
-            package: universal-apple-darwin
-            targets: aarch64-apple-darwin x86_64-apple-darwin
+            target: aarch64-apple-darwin
             exe: msc
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
-      TARGETS: ${{ matrix.targets }}
-      EXE: ${{ matrix.exe }}
+      CARGO_BUILD_TARGET: ${{ matrix.target }}
+      EXE: target/${{ matrix.target }}/release/${{ matrix.exe }}
     steps:
       - uses: actions/checkout@v7
 
@@ -107,47 +104,35 @@ jobs:
       - name: Install Rust (rust-toolchain.toml)
         run: |
           rustup toolchain install
-          rustup target add $TARGETS
+          rustup target add "$CARGO_BUILD_TARGET"
           rustc --version
 
       - name: Read the version
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           echo "VERSION=$version" >> "$GITHUB_ENV"
-          echo "PACKAGE=msc-$version-${{ matrix.package }}" >> "$GITHUB_ENV"
+          echo "PACKAGE=msc-$version-$CARGO_BUILD_TARGET" >> "$GITHUB_ENV"
 
       - name: Test
-        run: for target in $TARGETS; do cargo test --locked --target "$target"; done
+        run: cargo test --locked
 
       - name: Build
-        run: for target in $TARGETS; do cargo build --release --locked --target "$target"; done
+        run: cargo build --release --locked
 
       - name: Make the package
         run: |
           mkdir -p "dist/$PACKAGE"
-          cp README.md README.en.md LICENSE "dist/$PACKAGE/"
-          [[ $RUNNER_OS == macOS ]] || cp "target/$TARGETS/release/$EXE" "dist/$PACKAGE/"
-          scripts/third-party-licenses.sh $TARGETS > "dist/$PACKAGE/THIRD-PARTY-LICENSES.txt"
+          cp "$EXE" README.md README.en.md LICENSE "dist/$PACKAGE/"
+          scripts/third-party-licenses.sh "$CARGO_BUILD_TARGET" > "dist/$PACKAGE/THIRD-PARTY-LICENSES.txt"
           cp "$(rustc --print sysroot | tr '\\' '/')/share/doc/rust/COPYRIGHT-library.html" \
             "dist/$PACKAGE/RUST-STD-LICENSES.html"
-
-      # Signed without an Apple Developer ID (ADR 0029). Apple silicon runs only
-      # signed code, and joining the executables needs a new signature.
-      - name: Join the executables (macOS)
-        if: runner.os == 'macOS'
-        run: |
-          msc=dist/$PACKAGE/msc
-          lipo -create -output "$msc" target/{aarch64,x86_64}-apple-darwin/release/msc
-          codesign --force --sign - "$msc"
-          codesign --verify --strict --verbose "$msc"
-          lipo "$msc" -verify_arch arm64 x86_64
 
       # The Linux executable contains musl, which comes with Rust. Its license
       # is not in Rust's documents.
       - name: Add the license of musl
         if: runner.os == 'Linux'
         run: |
-          libc=$(rustc --print sysroot)/lib/rustlib/$TARGETS/lib/self-contained/libc.a
+          libc=$(rustc --print sysroot)/lib/rustlib/$CARGO_BUILD_TARGET/lib/self-contained/libc.a
           if ! grep -aqF '1.2.5' "$libc"; then
             echo "::error::Rust has another version of musl: replace licenses/musl-1.2.5.txt"
             exit 1
@@ -192,26 +177,24 @@ jobs:
           "${run[@]}" /in/cube.ma -o /out/cube.usda
           [[ -s $dir/out/cube.usda ]] || { echo "::error::conversion failed"; exit 1; }
 
-      # As Apple silicon and as Intel (Rosetta 2).
+      # Apple silicon runs only signed code. The linker signs msc without an
+      # Apple Developer ID (ADR 0030).
       - name: Check the package (macOS)
         if: runner.os == 'macOS'
         run: |
           dir=$RUNNER_TEMP/msc-release
           unzip -q "dist/$PACKAGE.zip" -d "$dir"
           msc=$dir/$PACKAGE/msc
-          codesign --verify --strict "$msc"
-          for arch in arm64 x86_64; do
-            run=(env -i /usr/bin/arch "-$arch" "$msc")
-            version=$("${run[@]}" --version)
-            [[ $version == "msc $VERSION" ]] || { echo "::error::unexpected version: $version"; exit 1; }
-            "${run[@]}" tests/fixtures/cube.ma -o "$dir/$arch.usda"
-            [[ -s $dir/$arch.usda ]] || { echo "::error::conversion failed"; exit 1; }
-          done
+          codesign --verify --strict --verbose "$msc"
+          version=$(env -i "$msc" --version)
+          [[ $version == "msc $VERSION" ]] || { echo "::error::unexpected version: $version"; exit 1; }
+          env -i "$msc" tests/fixtures/cube.ma -o "$dir/cube.usda"
+          [[ -s $dir/cube.usda ]] || { echo "::error::conversion failed"; exit 1; }
 
       - name: Upload the package
         uses: actions/upload-artifact@v7
         with:
-          name: release-${{ matrix.package }}
+          name: release-${{ matrix.target }}
           path: dist/*.zip
           if-no-files-found: error
           retention-days: 14

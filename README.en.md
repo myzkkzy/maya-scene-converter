@@ -50,7 +50,7 @@ The results have not been compared with the scenes opened in Maya. Check how imp
 
 ## Installation
 
-`msc` runs on Windows and Linux (both 64-bit, x86-64) and on macOS (Apple silicon and Intel). The first release, v0.1.0, is only for Windows; Linux and macOS are included from the next release.
+`msc` runs on Windows and Linux (both 64-bit, x86-64) and on macOS (Apple silicon). The first release, v0.1.0, is only for Windows; Linux and macOS are included from the next release.
 
 ### Windows
 
@@ -81,9 +81,9 @@ If it says `Permission denied`, make it executable with `chmod +x msc`. In the e
 
 ### macOS
 
-It is built for macOS 11 or later, but has only been checked on macOS 26.
+It is built for macOS 11 or later, but has only been checked on macOS 26. It is only for Apple silicon (M1 or later) and does not run on Intel Macs.
 
-1. Download the latest zip with `apple-darwin` in its name from [Releases](https://github.com/myzkkzy/maya-scene-converter/releases) and extract it. The same file runs on Apple silicon and Intel
+1. Download the latest zip with `apple-darwin` in its name from [Releases](https://github.com/myzkkzy/maya-scene-converter/releases) and extract it
 2. Open the extracted folder in Terminal and check that it runs
 
 ```bash

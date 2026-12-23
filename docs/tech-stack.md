@@ -13,7 +13,7 @@
 | ビルド | cargo |
 | Windows のターゲット | `x86_64-pc-windows-msvc`。`.cargo/config.toml` で `-C target-feature=+crt-static` を指定し、VC++ ランタイムも静的リンクする |
 | Linux のターゲット | `x86_64-unknown-linux-musl`（完全な静的リンク。同じく `+crt-static` を指定する）。Rust に付いてくる musl を組み込むので、zip にその著作権表示（[licenses/](../licenses/)）を入れる |
-| macOS のターゲット | `aarch64-apple-darwin` と `x86_64-apple-darwin`。`lipo` で 1 つの実行ファイルにまとめる（[ADR 0029](adr/0029-macos-universal-unsigned.md)）。C ライブラリは macOS のものを使う |
+| macOS のターゲット | `aarch64-apple-darwin`（Apple Silicon）だけ（[ADR 0030](adr/0030-macos-apple-silicon-only.md)）。C ライブラリは macOS のものを使う |
 | 書式・静的解析 | rustfmt、clippy（警告はエラー扱い） |
 | CI | GitHub Actions |
 
