@@ -47,9 +47,9 @@ cat <<NOTES
 ## 使い方
 使っている OS の zip を展開し、中の \`msc.exe\`（Linux と macOS は \`msc\`）を実行します。
 
-- Windows：\`msc-$version-x86_64-pc-windows-msvc.zip\`
-- Linux：\`msc-$version-x86_64-unknown-linux-musl.zip\`
-- macOS：\`msc-$version-aarch64-apple-darwin.zip\`（Apple Silicon 用。初めて実行するときの手順は README.ja.md にあります）
+- Windows：\`msc-$version-windows-x64.zip\`
+- Linux：\`msc-$version-linux-x64.zip\`
+- macOS：\`msc-$version-macos-arm64.zip\`（Apple Silicon 用。初めて実行するときの手順は README.ja.md にあります）
 
 できること・できないことと使い方は [README]($repo_url/blob/v$version/README.ja.md) を見てください。
 
