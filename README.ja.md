@@ -83,7 +83,7 @@ msc --version
 
 macOS 11 以降で動く作りですが、確かめているのは macOS 26 だけです。Apple Silicon（M1 以降）専用で、Intel の Mac では動きません。
 
-1. [Releases](https://github.com/myzkkzy/maya-scene-converter/releases) から最新版の zip（名前に `macos` が入ったもの。v0.2.0 では `apple-darwin`）をダウンロードして展開する
+1. [Releases](https://github.com/myzkkzy/maya-scene-converter/releases) から最新版の zip（名前に `macos` が入ったもの）をダウンロードして展開する
 2. ターミナルで展開したフォルダを開き、動くことを確かめる
 
 ```bash
